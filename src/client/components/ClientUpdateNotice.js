@@ -33,8 +33,21 @@ export function ClientUpdateNotice({ world }) {
           display: flex;
           align-items: center;
           gap: 4px;
-          color: inherit;
+          padding: 5px 8px;
+          border: 1px solid rgba(255, 255, 255, 0.12);
+          border-radius: 5px;
+          background: rgba(255, 255, 255, 0.08);
+          color: rgba(255, 255, 255, 0.9);
+          font: inherit;
           cursor: pointer;
+          &:hover {
+            background: rgba(255, 255, 255, 0.14);
+            color: white;
+          }
+          &:focus-visible {
+            outline: 2px solid #4088ff;
+            outline-offset: 2px;
+          }
         }
       `}
     >

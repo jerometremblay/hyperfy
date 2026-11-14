@@ -1303,7 +1303,8 @@ function App({ world, hidden }) {
   const [blueprint, setBlueprint] = useState(app.blueprint)
   const [replacing, setReplacing] = useState(false)
   const [replaceError, setReplaceError] = useState('')
-  const { isAdmin } = useRank(world, world.entities.player)
+  const { isAdmin, isBuilder } = useRank(world, world.entities.player)
+  const nameInput = useRef()
   const [refreshing, setRefreshing] = useState(false)
   const [refreshMessage, setRefreshMessage] = useState('')
   const [refreshError, setRefreshError] = useState('')
@@ -1320,6 +1321,23 @@ function App({ world, hidden }) {
       world.blueprints.off('modify', onModify)
     }
   }, [])
+  useEffect(() => {
+    if (nameInput.current && document.activeElement !== nameInput.current) {
+      nameInput.current.value = blueprint.name || ''
+    }
+  }, [blueprint.name])
+  const saveName = event => {
+    const current = world.blueprints.get(blueprint.id)
+    if (!current) return
+    const name = event.currentTarget.value.trim()
+    if (!name || name === current.name) {
+      event.currentTarget.value = current.name || ''
+      return
+    }
+    if (!world.blueprints.modify({ id: current.id, version: current.version + 1, name }, true)) {
+      event.currentTarget.value = current.name || ''
+    }
+  }
   const frozen = blueprint.frozen // TODO: disable code editor, model change, metadata editing, flag editing etc
   const isAvatar = typeof blueprint.model === 'string' && blueprint.model.endsWith('vrm')
   let recipeSource = null
@@ -1426,6 +1444,11 @@ function App({ world, hidden }) {
           }
           .app-title {
             flex: 1;
+            min-width: 0;
+            border: 0;
+            padding: 0;
+            background: transparent;
+            color: inherit;
             font-weight: 500;
             font-size: 1rem;
             line-height: 1;
@@ -1505,7 +1528,26 @@ function App({ world, hidden }) {
         `}
       >
         <div className='app-head'>
-          <div className='app-title'>{app.blueprint.name}</div>
+          <input
+            ref={nameInput}
+            className='app-title'
+            aria-label='App name'
+            title='App name (shared by all instances)'
+            defaultValue={blueprint.name || ''}
+            maxLength={256}
+            readOnly={!isBuilder}
+            onBlur={saveName}
+            onKeyDown={event => {
+              event.stopPropagation()
+              if (event.key === 'Escape') {
+                event.currentTarget.value = world.blueprints.get(blueprint.id)?.name || ''
+                event.currentTarget.blur()
+              } else if (event.key === 'Enter') {
+                event.currentTarget.blur()
+              }
+            }}
+            onKeyUp={event => event.stopPropagation()}
+          />
           <div
             className='app-btn'
             onClick={download}

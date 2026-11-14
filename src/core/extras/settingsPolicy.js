@@ -12,6 +12,7 @@ export const BUILDER_SETTING_KEYS = new Set([
   'playerLimit',
   'ao',
   'renderStyle',
+  'appGroups',
 ])
 export const ADMIN_SETTING_KEYS = new Set(['rank', 'customAvatars'])
 const DAY_NIGHT_KEYS = new Set([
@@ -81,6 +82,45 @@ export function normalizeSettingValue(key, value) {
     return isValidDayNightSetting(key, value) ? accept(value) : reject()
   }
   switch (key) {
+    case 'appGroups': {
+      if (!isPlainObject(value) || !Array.isArray(value.groups) || !isPlainObject(value.apps)) return reject()
+      if (value.groups.length > 200 || Object.keys(value.apps).length > 500) return reject()
+      const ids = new Set()
+      for (const group of value.groups) {
+        if (
+          !isPlainObject(group) ||
+          typeof group.id !== 'string' ||
+          !group.id ||
+          group.id.length > 64 ||
+          ids.has(group.id) ||
+          typeof group.name !== 'string' ||
+          !group.name.trim() ||
+          group.name.length > 100 ||
+          (group.parent !== null && typeof group.parent !== 'string')
+        )
+          return reject()
+        ids.add(group.id)
+      }
+      const parents = new Map(value.groups.map(group => [group.id, group.parent]))
+      for (const group of value.groups) {
+        const seen = new Set([group.id])
+        let parent = group.parent
+        while (parent !== null) {
+          if (!parents.has(parent) || seen.has(parent)) return reject()
+          seen.add(parent)
+          parent = parents.get(parent)
+        }
+      }
+      for (const [id, group] of Object.entries(value.apps)) {
+        if (!id || id.length > 128 || !ids.has(group)) return reject()
+      }
+      const result = {
+        groups: value.groups.map(({ id, name, parent }) => ({ id, name, parent })),
+        apps: { ...value.apps },
+      }
+      if (new TextEncoder().encode(JSON.stringify(result)).length > 24000) return reject()
+      return accept(result)
+    }
     case 'renderStyle':
       return ['standard', 'pixel-isometric', 'pixel-retro'].includes(value) ? accept(value) : reject()
     case 'title':

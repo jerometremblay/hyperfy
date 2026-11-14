@@ -147,8 +147,7 @@ export class Tree extends THREE.Group {
   /**
    * Generates the tree as a set of levels of detail hosted in a THREE.LOD
    * object inside this group. The renderer switches levels automatically
-   * based on camera distance. All levels share one bark and one leaf
-   * material, so update() animates wind at every level.
+   * based on camera distance. Only the closest level has animated leaves.
    * @param {LODLevel[]} levels Level descriptors, in any order
    */
   generateLODs(levels = Tree.defaultLODLevels) {
@@ -157,6 +156,7 @@ export class Tree extends THREE.Group {
 
     const barkMaterial = this.#createBarkMaterial();
     const leafMaterial = this.#createLeafMaterial();
+    const staticLeafMaterial = levels.length > 1 ? this.#createLeafMaterial(false) : null;
 
     this.lod = new THREE.LOD();
     this.lod.name = 'TreeLOD';
@@ -190,7 +190,7 @@ export class Tree extends THREE.Group {
       branchesMesh.geometry = this.#buildBufferGeometry(buffers.branches);
       branchesMesh.material = barkMaterial;
       leavesMesh.geometry = this.#buildBufferGeometry(buffers.leaves);
-      leavesMesh.material = leafMaterial;
+      leavesMesh.material = index === 0 ? leafMaterial : staticLeafMaterial;
 
       for (const mesh of [branchesMesh, leavesMesh]) {
         mesh.castShadow = true;
@@ -929,7 +929,7 @@ export class Tree extends THREE.Group {
    * the current options
    * @returns {THREE.MeshStandardMaterial}
    */
-  #createLeafMaterial() {
+  #createLeafMaterial(animated = true) {
     const mat = new THREE.MeshStandardMaterial({
       name: 'leaves',
       map: this.options.leaves.map ?? null,
@@ -949,6 +949,7 @@ export class Tree extends THREE.Group {
       shader.uniforms.uWindScale = { value: 70 };
       shader.uniforms.uCustomNormals = { value: this.options.leaves.roundedNormals };
 
+      if (animated) {
       shader.vertexShader = `
         uniform float uTime;
         uniform vec3 uWindStrength;
@@ -1055,7 +1056,6 @@ export class Tree extends THREE.Group {
 
         void main() {`,
       );
-
       shader.vertexShader = shader.vertexShader.replace(
         `#include <project_vertex>`,
         `
@@ -1073,6 +1073,7 @@ export class Tree extends THREE.Group {
         #include <project_vertex>
         `
       );
+      }
 
       // Skip the backface normal flip in normal_fragment_begin when using custom normals
       shader.fragmentShader = `uniform bool uCustomNormals;\n` + shader.fragmentShader.replace(
@@ -1092,6 +1093,8 @@ export class Tree extends THREE.Group {
         enumerable: false,
       });
     };
+
+    mat.customProgramCacheKey = () => `tree-leaves-${animated ? 'animated' : 'static'}`;
 
     return mat;
   }

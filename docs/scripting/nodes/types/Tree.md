@@ -19,7 +19,7 @@ app.add(tree)
 
 The app origin is the tree's ground position. EZ-Tree output is scaled to fit Hyperfy's meter-scale worlds; position and adjust its size with the regular node properties.
 
-Trees use three geometry detail levels. The default switches are centered at 10 m and 25 m, with 5% hysteresis to prevent flicker; scaling a tree also scales those distances. Trees with the same preset, seed, and options share generated geometry and are batched by Stage. The far level does not cast shadows.
+Trees use three geometry detail levels. The default switches are centered at 10 m and 25 m, with 5% hysteresis to prevent flicker; scaling a tree also scales those distances. Leaf wind animation runs only at the highest detail level. Trees with the same preset, seed, and options share generated geometry and are batched by Stage. The far level does not cast shadows.
 
 Preset bark and leaf textures load by default. Explicit texture maps in custom options take precedence.
 

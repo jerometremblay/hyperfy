@@ -23,6 +23,7 @@ export class Settings extends System {
     this.rank = null
     this.playerLimit = null
     this.ao = null
+    this.appGroups = { groups: [], apps: {} }
     this.renderStyle = 'standard'
     this.dayNightCycle = true
     this.constellationLines = false
@@ -62,6 +63,8 @@ export class Settings extends System {
     this.rank = data.rank
     this.playerLimit = data.playerLimit
     this.ao = data.ao
+    const appGroups = normalizeSettingValue('appGroups', data.appGroups)
+    this.appGroups = appGroups.ok ? appGroups.value : { groups: [], apps: {} }
     const renderStyle = normalizeSettingValue('renderStyle', data.renderStyle)
     this.renderStyle = renderStyle.ok ? renderStyle.value : 'standard'
     this.dayNightCycle = typeof data.dayNightCycle === 'boolean' ? data.dayNightCycle : true
@@ -87,6 +90,7 @@ export class Settings extends System {
       rank: { value: this.rank },
       playerLimit: { value: this.playerLimit },
       ao: { value: this.ao },
+      appGroups: { value: this.appGroups },
       renderStyle: { value: this.renderStyle },
       dayNightCycle: { value: this.dayNightCycle },
       constellationLines: { value: this.constellationLines },
@@ -114,6 +118,7 @@ export class Settings extends System {
       rank: this.rank,
       playerLimit: this.playerLimit,
       ao: this.ao,
+      appGroups: this.appGroups,
       renderStyle: this.renderStyle,
       dayNightCycle: this.dayNightCycle,
       constellationLines: this.constellationLines,

@@ -21,6 +21,7 @@ const serializedKeys = [
   'playerLimit',
   'ao',
   'renderStyle',
+  'appGroups',
 ]
 const ok = (key, value) => normalizeSettingValue(key, value).ok
 const file = { type: 'image', name: 'x.png', url: 'asset://x.png' }
