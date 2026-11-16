@@ -27,6 +27,16 @@ test('native Polyfork compilation rejects other imports', async () => {
   await assert.rejects(compileNativePolyfork("import 'node:fs'; export const createAsset = () => null"), /Unsupported Polyfork dependency/)
 })
 
+test('native Polyfork can create convex geometry', async () => {
+  const compiled = await compileNativePolyfork(`import { Vector3 } from 'three';
+    import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
+    export function createAsset() {
+      return new ConvexGeometry([new Vector3(0,0,0), new Vector3(1,0,0), new Vector3(0,1,0), new Vector3(0,0,1)]);
+    }`)
+  const geometry = loadNativePolyfork(compiled).createAsset()
+  assert.equal(geometry.getAttribute('position').count, 12)
+})
+
 test('native Polyfork compartment does not provide browser or Node globals', async () => {
   const compiled = await compileNativePolyfork(`export function createAsset() {
     return [typeof window, typeof document, typeof fetch, typeof process];

@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js'
 import { createScriptCompartment } from './scriptCompartment.js'
 
 export const runtimePolyforkHash = model => /^polyfork:\/\/([a-f0-9]{64})$/.exec(model || '')?.[1]
@@ -11,6 +12,7 @@ export function loadNativePolyfork(compiled) {
   const compartment = createScriptCompartment({
     __polyforkThree: THREE,
     __polyforkMergeGeometries: mergeGeometries,
+    __polyforkConvexGeometry: ConvexGeometry,
     Float32Array,
     Float64Array,
     console: Object.freeze({ log() {}, info() {}, warn() {}, error() {}, debug() {} }),

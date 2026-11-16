@@ -18,12 +18,15 @@ export async function compileNativePolyfork(source) {
         builder.onResolve({ filter: /.*/ }, args => {
           if (args.path === 'three') return { path: 'three', namespace: 'injected' }
           if (args.path === 'three/addons/utils/BufferGeometryUtils.js') return { path: 'geometry', namespace: 'injected' }
+          if (args.path === 'three/addons/geometries/ConvexGeometry.js') return { path: 'convex', namespace: 'injected' }
           return { errors: [{ text: 'Unsupported Polyfork dependency' }] }
         })
         builder.onLoad({ filter: /.*/, namespace: 'injected' }, args => ({
           contents: args.path === 'three'
             ? exports.map(key => `export const ${key} = globalThis.__polyforkThree.${key};`).join('\n')
-            : 'export const mergeGeometries = globalThis.__polyforkMergeGeometries;',
+            : args.path === 'geometry'
+              ? 'export const mergeGeometries = globalThis.__polyforkMergeGeometries;'
+              : 'export const ConvexGeometry = globalThis.__polyforkConvexGeometry;',
           loader: 'js',
         }))
       },
