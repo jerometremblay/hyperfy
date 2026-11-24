@@ -31,6 +31,7 @@ With neither set, the routes do not exist. A read token allows GET requests. A w
 | POST | `/players/:id/teleport` | Teleport a connected player (write token required) |
 | POST | `/scripts` | Upload JavaScript source through existing local/S3 storage |
 | POST | `/polyspoon/recipes` | Approve and store a trusted compiled Polyspoon recipe (write token required) |
+| POST | `/polyfork/models` | Fetch and register a native Polyfork JavaScript model (write token required) |
 | GET | `/assets/:filename` | Read one content-addressed or built-in asset, up to 256 MiB |
 | GET | `/openapi.json` | Authenticated OpenAPI schema |
 
@@ -71,6 +72,14 @@ Mutations broadcast immediately and enter Hyperfy's existing periodic persistenc
 
 For executable Polyspoon recipes, their worker sandbox and the URL-to-placement
 helper, see [Runtime Polyspoon recipes](polyspoon-runtime.md).
+
+To import a native Polyfork JavaScript model without a browser session, POST
+`{"id":"lake-dock-run-f5380e","params":{"planks":7}}` to `/polyfork/models`.
+The response contains `model` and `props`; pass both to `POST /apps`, then place
+the returned blueprint with `POST /entities`. Parameters remain editable app
+properties. Set `hd: true` to use the server's configured `POLYFORK_CDN_URL`.
+The server fetches only the publisher's CDN and preserves the original source.
+Native modules run on the world thread and cannot be interrupted by a timeout.
 
 The snapshot route reads the server's in-memory app, blueprint, settings, spawn, and storage state in one request. It excludes players and transient app state. The write token acts as the capture permission. Its optional seat-pose section contains only `seatPose:`, `seatPoseProfile:`, and `seatPoseStyles:` storage entries. Asset reads verify content-addressed hashes, allow simple built-in filenames, and reject assets larger than 256 MiB.
 

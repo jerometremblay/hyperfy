@@ -144,6 +144,7 @@ export function createStarField(
   const viewport = new THREE.Vector4()
   field.onBeforeRender = (renderer, _scene, camera) => {
     if (camera.viewport) viewport.copy(camera.viewport)
+    else if (renderer.isWebGPURenderer) renderer.getViewport(viewport).multiplyScalar(renderer.getPixelRatio())
     else renderer.getCurrentViewport(viewport)
     material.uniforms.pixelScale.value = Math.max(0.5, viewport.w / 800)
   }

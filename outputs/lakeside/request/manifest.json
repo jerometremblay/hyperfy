@@ -1,0 +1,138 @@
+{
+  "format": "hyperfy-prompt-box",
+  "version": 2,
+  "requestId": "pXZzaWNqXn",
+  "world": "https://monstre.duckdns.org:3333/api",
+  "blueprintVersion": 3,
+  "coordinates": {
+    "units": "meters",
+    "handedness": "right",
+    "up": "+Y",
+    "forward": "-Z",
+    "origin": "box-center"
+  },
+  "box": {
+    "entityId": "WOVQi3RBYN",
+    "blueprintId": "n6pLS7AFPy",
+    "prompt": "Using primarely polyfork \nmodels, create lake side scene. make it very detailed.",
+    "position": [
+      -0.5997177539904985,
+      3.7774225167120417,
+      47.49793313573399
+    ],
+    "quaternion": [
+      0,
+      0.9840746422748882,
+      0,
+      0.1777557268600676
+    ],
+    "dimensions": [
+      11.983433242910856,
+      7.563341502526571,
+      34.89624626737955
+    ]
+  },
+  "boxes": [
+    {
+      "entityId": "WOVQi3RBYN",
+      "blueprintId": "n6pLS7AFPy",
+      "prompt": "Using primarely polyfork \nmodels, create lake side scene. make it very detailed.",
+      "position": [
+        -0.5997177539904985,
+        3.7774225167120417,
+        47.49793313573399
+      ],
+      "quaternion": [
+        0,
+        0.9840746422748882,
+        0,
+        0.1777557268600676
+      ],
+      "dimensions": [
+        11.983433242910856,
+        7.563341502526571,
+        34.89624626737955
+      ]
+    }
+  ],
+  "intersectionMethod": "transformed-geometry-bounds",
+  "intersections": [
+    {
+      "entityId": "cdcf3a42-9fb8-54df-aa86-f2380255ccd5",
+      "blueprintId": "dHf4KYOXnj",
+      "blueprintVersion": 1,
+      "name": "Tree",
+      "file": "apps/cdcf3a42-9fb8-54df-aa86-f2380255ccd5.hyp",
+      "position": [
+        12.316,
+        0,
+        35.385
+      ],
+      "quaternion": [
+        0,
+        0.9919569989175986,
+        0,
+        0.1265753226280363
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "state": {},
+      "editable": true,
+      "boxLocalMatrix": [
+        0.9946404647490985,
+        0,
+        -0.10339412886473617,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.10339412886473617,
+        0,
+        0.9946404647490985,
+        0,
+        -7.861812028185085,
+        -3.777422516712042,
+        15.866027413470334,
+        1
+      ],
+      "boxInAppMatrix": [
+        11.919207610018645,
+        0,
+        1.2390166409594867,
+        0,
+        0,
+        7.563341502526571,
+        0,
+        0,
+        -3.608066983465008,
+        0,
+        34.709218605385374,
+        0,
+        9.460130452443849,
+        3.7774225167120417,
+        -14.96812767430356,
+        1
+      ]
+    }
+  ],
+  "result": {
+    "file": "result.zip",
+    "standalone": {
+      "file": "generated.hyp",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "baseY": -3.7816707512632854
+    },
+    "targetProperty": "promptBoxTargetEntityId",
+    "constructionCoordinates": "preserve-app-local",
+    "boxRole": "approximate-edit-region",
+    "removeBoxIfUntargeted": true
+  }
+}

@@ -6,6 +6,10 @@ import { clampBoneRotation, solveTwoBoneIK } from './poseEditorMath'
 const DOWN = new THREE.Vector3(0, -1, 0)
 const MASK = Layers.environment.group | Layers.prop.group
 const MAX_REACH = 2.5
+const PREVIEW_RADIUS = 0.6
+const PREVIEW_HEIGHT = 1.8
+const PREVIEW_INNER_SAMPLES = 8
+const PREVIEW_OUTER_SAMPLES = 16
 
 // A free seat is relative to the standing player, so leaving it does not
 // teleport the capsule into furniture. The regular player effect carries the
@@ -462,4 +466,23 @@ export function findFreeSittingSurface(physics, origin, direction, base) {
   const offset = position.sub(base.position).applyQuaternion(base.quaternion.clone().invert())
   if (offset.toArray().some(value => Math.abs(value) > 2)) return null
   return { offset: offset.toArray(), kind, target: point.toArray(), horizontal, ...(rotation ? { rotation } : {}) }
+}
+
+export function findNearbyFreeSittingSurfaces(physics, base) {
+  if (!physics?.raycast || !base?.position) return []
+  const surfaces = []
+  for (const [radius, count] of [
+    [PREVIEW_RADIUS / 2, PREVIEW_INNER_SAMPLES],
+    [PREVIEW_RADIUS, PREVIEW_OUTER_SAMPLES],
+  ]) {
+    for (let i = 0; i < count; i++) {
+      const angle = (i * Math.PI * 2) / count
+      const origin = base.position
+        .clone()
+        .add(new THREE.Vector3(Math.sin(angle) * radius, PREVIEW_HEIGHT, Math.cos(angle) * radius))
+      const surface = findFreeSittingSurface(physics, origin, DOWN, base)
+      if (surface?.horizontal) surfaces.push(surface)
+    }
+  }
+  return surfaces
 }

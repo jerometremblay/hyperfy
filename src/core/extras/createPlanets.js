@@ -86,6 +86,7 @@ export function createPlanets(
     disc.frustumCulled = false
     disc.onBeforeRender = (renderer, _scene, camera) => {
       if (camera.viewport) viewport.copy(camera.viewport)
+      else if (renderer.isWebGPURenderer) renderer.getViewport(viewport).multiplyScalar(renderer.getPixelRatio())
       else renderer.getCurrentViewport(viewport)
       uniforms.pixelScale.value = Math.max(0.5, viewport.w / 800)
     }

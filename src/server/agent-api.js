@@ -1,6 +1,7 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
 import { getProfilerReports } from '../core/extras/profilerReports.js'
 import { isEqual } from 'lodash-es'
+import { prepareNativePolyfork } from './nativePolyforkImport.js'
 
 const vector = length => ({ type: 'array', items: { type: 'number' }, minItems: length, maxItems: length })
 const transform = { position: vector(3), quaternion: vector(4), scale: vector(3), pinned: { type: 'boolean' } }
@@ -61,7 +62,7 @@ const settingsFields = {
 }
 
 // One registration per running world. Tokens are never exposed through public envs.
-export async function agentAPI(fastify, { world, assets, polyspoonRegistry, readToken, writeToken }) {
+export async function agentAPI(fastify, { world, assets, polyspoonRegistry, readToken, writeToken, resolveNative, compileNative }) {
   if (!readToken && !writeToken) return
   const digest = value => createHash('sha256').update(value).digest()
   const matches = (value, token) => Boolean(token) && timingSafeEqual(digest(value), digest(token))
@@ -507,6 +508,27 @@ export async function agentAPI(fastify, { world, assets, polyspoonRegistry, read
       return reply.code(201).send({ model: `polyspoon://${hash}` })
     }
   )
+  route('POST', '/polyfork/models', 'registerPolyforkModel', {
+    body: body({
+      id: { type: 'string', minLength: 1, maxLength: 160, pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$' },
+      hd: { type: 'boolean' },
+      params: { type: 'object' },
+    }, ['id']),
+  }, async (request, reply) => {
+    if (!polyspoonRegistry) fail(503, 'Recipe approval storage unavailable')
+    const { id, hd = false, params: modelParams = {} } = request.body
+    if (Buffer.byteLength(JSON.stringify(modelParams)) > 65536) fail(400, 'Model parameters are too large')
+    let prepared
+    try {
+      prepared = await prepareNativePolyfork({ id, hd, cdnBase: process.env.POLYFORK_CDN_URL || '' }, resolveNative, compileNative)
+    } catch {
+      fail(400, 'Could not obtain or compile the Polyfork model')
+    }
+    const { source, bytes, hash } = prepared
+    await assets.upload(new File([bytes], `${hash}.js`, { type: 'text/javascript' }))
+    await polyspoonRegistry.approveNative(hash, source)
+    return reply.code(201).send({ model: `polyfork://${hash}`, props: modelParams })
+  })
   route('GET', '/assets/:filename', 'getAsset', { params: assetParams }, async (request, reply) => {
     const { filename } = request.params
     const bytes = await assets.read(filename)

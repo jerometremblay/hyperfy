@@ -3,7 +3,7 @@ import test from 'node:test'
 import Fastify from 'fastify'
 import { agentAPI } from './agent-api.js'
 
-async function setup(t, tokens = { readToken: 'reader', writeToken: 'writer' }) {
+async function setup(t, tokens = { readToken: 'reader', writeToken: 'writer' }, options = {}) {
   const blueprints = new Map([['box', { id: 'box', version: 0, model: 'script-only', props: {} }]])
   const items = new Map()
   const players = new Map()
@@ -48,13 +48,38 @@ async function setup(t, tokens = { readToken: 'reader', writeToken: 'writer' }) 
   const uploads = []
   const assets = { exists: async () => true, upload: async file => uploads.push(file) }
   const server = Fastify()
-  server.register(agentAPI, { prefix: '/api/agent', world, assets, ...tokens })
+  server.register(agentAPI, { prefix: '/api/agent', world, assets, ...tokens, ...options })
   t.after(() => server.close())
   await server.ready()
   const call = (method, path, payload, token = 'writer') =>
     server.inject({ method, url: `/api/agent${path}`, payload, headers: { authorization: `Bearer ${token}` } })
   return { server, call, world, sent, sentTo, sockets, uploads }
 }
+
+test('register native Polyfork source with write access and retain parameters', async t => {
+  const approved = new Map()
+  const polyspoonRegistry = { approveNative: async (hash, source) => approved.set(hash, source), hasNative: async hash => approved.has(hash) }
+  const { call, uploads } = await setup(t, undefined, {
+    polyspoonRegistry,
+    resolveNative: async ({ id }) => { assert.equal(id, 'lake-dock-run-f5380e'); return 'publisher source' },
+    compileNative: async source => { assert.equal(source, 'publisher source'); return 'compiled module' },
+  })
+  const payload = { id: 'lake-dock-run-f5380e', params: { planks: 7, colorway: 'weathered-cedar' } }
+  assert.equal((await call('POST', '/polyfork/models', payload, 'reader')).statusCode, 403)
+  assert.equal((await call('POST', '/polyfork/models', { id: '../bad' })).statusCode, 400)
+  assert.equal((await call('POST', '/polyfork/models', { id: 'ok', cdnBase: 'https://evil.example/' })).statusCode, 400)
+  const response = await call('POST', '/polyfork/models', payload)
+  assert.equal(response.statusCode, 201)
+  const { model, props } = response.json()
+  assert.match(model, /^polyfork:\/\/[a-f0-9]{64}$/)
+  assert.deepEqual(props, payload.params)
+  assert.equal(approved.get(model.slice(11)), 'publisher source')
+  assert.equal(uploads.length, 1)
+  const blueprint = await call('POST', '/apps', { name: 'Dock', model, props })
+  assert.equal(blueprint.statusCode, 201)
+  assert.equal((await call('POST', '/entities', { blueprint: blueprint.json().id })).statusCode, 201)
+  assert.equal((await call('GET', '/openapi.json')).json().paths['/polyfork/models'].post.operationId, 'registerPolyforkModel')
+})
 
 test('disabled by default; tokens separate read and write access', async t => {
   const disabled = await setup(t, {})

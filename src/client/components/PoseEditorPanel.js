@@ -4,6 +4,7 @@ import { css } from '@firebolt-dev/css'
 import { jsx as createJSX } from '@firebolt-dev/jsx/jsx-runtime'
 import { useEffect, useState } from 'react'
 import * as THREE from '../../core/extras/three'
+import { findNearbyFreeSittingSurfaces } from '../../core/extras/autoSit'
 
 const AXES = ['x', 'y', 'z']
 const LIMBS = [
@@ -29,10 +30,51 @@ export function SittingPoseButton({ world, player }) {
     return () => world.off('player', update)
   }, [world])
   useEffect(() => {
+    if (!player) return
+    const onKeyDown = event => {
+      if (event.code !== 'KeyF' || event.repeat || event.defaultPrevented || world.controls.isInputFocused?.()) return
+      if (selecting) {
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        setSelecting(false)
+        return
+      }
+      if (
+        player.data.effect ||
+        player.isXR ||
+        player.flying ||
+        !player.grounded ||
+        player.poseEditorActive ||
+        world.xr?.session ||
+        world.poseEditor?.session ||
+        world.builder?.enabled
+      )
+        return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      player.control?.pointer?.unlock()
+      world.emit('toast', 'Click a green point or a nearby surface to sit. Press Escape or F to cancel.')
+      setSelecting(true)
+    }
+    document.addEventListener('keydown', onKeyDown, true)
+    return () => document.removeEventListener('keydown', onKeyDown, true)
+  }, [player, selecting, world])
+  useEffect(() => {
     if (!selecting || !player) return
     const viewport = world.graphics.viewport
     const previousCursor = viewport.style.cursor
     viewport.style.cursor = 'crosshair'
+    const targets = findNearbyFreeSittingSurfaces(world.physics, player.base)
+    const markers = targets.map(target => {
+      const marker = new THREE.Mesh(
+        new THREE.SphereGeometry(0.035, 12, 8),
+        new THREE.MeshBasicMaterial({ color: 0x65ffad, toneMapped: false })
+      )
+      marker.position.fromArray(target.target).y += 0.035
+      marker.userData.target = target.target
+      world.stage.scene.add(marker)
+      return marker
+    })
     const onPointerDown = event => {
       if (event.button !== 0 || event.target?.closest?.('.coreui')) return
       event.preventDefault()
@@ -46,7 +88,12 @@ export function SittingPoseButton({ world, player }) {
       world.camera.updateWorldMatrix(true, false)
       const raycaster = new THREE.Raycaster()
       raycaster.setFromCamera(pointer, world.camera)
-      if (player.sitAtSurface(raycaster.ray.origin, raycaster.ray.direction)) setSelecting(false)
+      const marker = raycaster.intersectObjects(markers, false)[0]?.object
+      const origin = marker
+        ? new THREE.Vector3(...marker.userData.target).add(new THREE.Vector3(0, 0.1, 0))
+        : raycaster.ray.origin
+      const direction = marker ? new THREE.Vector3(0, -1, 0) : raycaster.ray.direction
+      if (player.sitAtSurface(origin, direction)) setSelecting(false)
     }
     const onKeyDown = event => {
       if (event.key !== 'Escape') return
@@ -60,6 +107,11 @@ export function SittingPoseButton({ world, player }) {
       viewport.removeEventListener('pointerdown', onPointerDown, true)
       document.removeEventListener('keydown', onKeyDown, true)
       viewport.style.cursor = previousCursor
+      for (const marker of markers) {
+        marker.removeFromParent()
+        marker.geometry.dispose()
+        marker.material.dispose()
+      }
     }
   }, [selecting, player, world])
   useEffect(() => {
@@ -76,7 +128,7 @@ export function SittingPoseButton({ world, player }) {
         if (player.data.effect?.freeSit) return player.setEffect(null)
         if (!selecting) {
           player.control?.pointer?.unlock()
-          world.emit('toast', 'Click a nearby surface to sit. Press Escape to cancel.')
+          world.emit('toast', 'Click a green point or a nearby surface to sit. Press Escape or F to cancel.')
         }
         setSelecting(!selecting)
       }}

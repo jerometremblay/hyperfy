@@ -422,6 +422,7 @@ export class ClientControls extends System {
     document.addEventListener('pointerlockchange', this.onPointerLockChange)
     this.viewport.addEventListener('pointerdown', this.onPointerDown)
     window.addEventListener('pointermove', this.onPointerMove)
+    window.addEventListener('mousemove', this.onLockedMouseMove)
     this.viewport.addEventListener('pointerup', this.onPointerUp)
     this.viewport.addEventListener('pointercancel', this.onPointerUp)
     this.viewport.addEventListener('wheel', this.onScroll, { passive: false })
@@ -706,6 +707,13 @@ export class ClientControls extends System {
     this.pointer.coords.y = Math.max(0, Math.min(1, offsetY / rect.height)) // prettier-ignore
     this.pointer.position.x = offsetX
     this.pointer.position.y = offsetY
+    if (this.pointer.locked && e.pointerType === 'mouse') return
+    this.pointer.delta.x += e.movementX
+    this.pointer.delta.y += e.movementY
+  }
+
+  onLockedMouseMove = e => {
+    if (!this.pointer.locked || document.pointerLockElement !== this.viewport) return
     this.pointer.delta.x += e.movementX
     this.pointer.delta.y += e.movementY
   }
@@ -881,6 +889,7 @@ export class ClientControls extends System {
     document.removeEventListener('pointerlockchange', this.onPointerLockChange)
     this.viewport.removeEventListener('pointerdown', this.onPointerDown)
     window.removeEventListener('pointermove', this.onPointerMove)
+    window.removeEventListener('mousemove', this.onLockedMouseMove)
     this.viewport.removeEventListener('pointerup', this.onPointerUp)
     this.viewport.removeEventListener('pointercancel', this.onPointerUp)
     this.viewport.removeEventListener('wheel', this.onScroll, { passive: false })

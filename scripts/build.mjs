@@ -76,6 +76,17 @@ const clientHtmlDest = path.join(rootDir, 'build/public/index.html')
     },
     plugins: [
       hyperfySkillPlugin(),
+      {
+        name: 'three-webgpu-null-texture',
+        setup(build) {
+          build.onLoad({ filter: /[\\/]three\.webgpu\.js$/ }, async ({ path: file }) => {
+            const source = await fs.readFile(file, 'utf-8')
+            // Preserve Three's fallback texture when an image has no source yet.
+            const guard = /image === undefined(?= \) \{\s*warn\( 'Renderer: Texture marked for update but image is undefined\.' )/
+            return { contents: source.replace(guard, 'image === null || image === undefined'), loader: 'js' }
+          })
+        },
+      },
       polyfillNode({}),
       {
         name: 'client-finalize-plugin',

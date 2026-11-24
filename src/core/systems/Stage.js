@@ -685,8 +685,8 @@ export class Stage extends System {
     splatScale = 1.0,
     onProgress = null,
   }) {
-    // Only create SplatMesh on client
-    if (this.world.network.isServer) {
+    // Spark requires the WebGL renderer.
+    if (this.world.network.isServer || this.world.graphics?.isWebGPU) {
       return {
         splatMesh: null,
         move: () => {},

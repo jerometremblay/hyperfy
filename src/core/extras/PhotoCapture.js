@@ -215,6 +215,7 @@ export class PhotoCapture {
   }
 
   capture(entity, options, hook) {
+    if (this.graphics.isWebGPU) return Promise.reject(new Error('capturePhoto: requires WebGL'))
     if (this.destroyed) return Promise.reject(new Error('capturePhoto: graphics destroyed'))
     if (this.pending >= 8) return Promise.reject(new Error('capturePhoto: too many pending photos'))
     const snapshot = { ...photoOptions(entity, options), entity }

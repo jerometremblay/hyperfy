@@ -59,6 +59,7 @@ export class ClientGraphics extends System {
     this.photos = new PhotoCapture(this)
     this.portals = new Set()
     this.renderingPortal = false
+    this.nextWebGPUFrame = 0
     this.renderStyle = 'standard'
     this.renderStyleOverride = null
     this.portalAvatars = new PortalAvatars(world)
@@ -77,59 +78,85 @@ export class ClientGraphics extends System {
     this.width = this.viewport.offsetWidth
     this.height = this.viewport.offsetHeight
     this.aspect = this.width / this.height
-    this.renderer = getRenderer()
-    this.renderer.domElement.addEventListener('webglcontextrestored', this.onShadowContextRestored)
+    const url = new URL(window.location.href)
+    if (url.searchParams.get('renderer') === 'webgpu') {
+      let candidate
+      try {
+        const { WebGPURenderer } = await import('three/webgpu')
+        candidate = new WebGPURenderer({ alpha: true })
+        await candidate.init()
+        if (!candidate.backend.isWebGPUBackend) throw new Error('WebGPU backend unavailable')
+        this.renderer = candidate
+      } catch (error) {
+        candidate?.dispose()
+        console.warn('WebGPU initialization failed. Reloading with WebGL.', error)
+        url.searchParams.set('renderer', 'webgl')
+        window.location.replace(url)
+        throw error
+      }
+    } else {
+      this.renderer = getRenderer()
+    }
+    this.isWebGPU = this.renderer.isWebGPURenderer === true
+    this.renderer.domElement.dataset.renderer = this.isWebGPU ? 'webgpu' : 'webgl'
     this.perspectiveCamera = this.world.camera
     this.isometricCamera = new THREE.OrthographicCamera(-16, 16, 9, -9, 0.2, 1200)
-    this.renderer.localClippingEnabled = true
     this.renderer.setSize(this.width, this.height)
     this.renderer.setClearColor(0xffffff, 0)
-    this.renderer.setPixelRatio(this.world.prefs.dpr)
-    this.renderer.shadowMap.enabled = true
-    this.renderer.shadowMap.type = THREE.PCFShadowMap
+    this.renderer.setPixelRatio(this.isWebGPU ? Math.min(1, this.world.prefs.dpr) : this.world.prefs.dpr)
+    this.renderer.shadowMap.enabled = !this.isWebGPU
+    if (!this.isWebGPU) {
+      this.renderer.domElement.addEventListener('webglcontextrestored', this.onShadowContextRestored)
+      this.renderer.localClippingEnabled = true
+      this.renderer.shadowMap.type = THREE.PCFShadowMap
+    }
     // Tone mapping happens in the composer (ToneMappingEffect). The direct-render
     // fallback (XR or postprocessing off) applies it on the renderer per-frame in render().
     this.renderer.toneMapping = THREE.NoToneMapping
     this.renderer.toneMappingExposure = 1
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
-    this.renderer.xr.enabled = true
-    this.maxAnisotropy = this.renderer.capabilities.getMaxAnisotropy()
+    this.renderer.xr.enabled = !this.isWebGPU
+    this.maxAnisotropy = this.isWebGPU
+      ? this.renderer.getMaxAnisotropy()
+      : this.renderer.capabilities.getMaxAnisotropy()
     THREE.Texture.DEFAULT_ANISOTROPY = this.maxAnisotropy
-    this.usePostprocessing = this.world.prefs.postprocessing
-    this.composer = new EffectComposer(this.renderer, {
-      frameBufferType: THREE.HalfFloatType,
-    })
-    this.renderPass = new RenderPass(this.world.stage.scene, this.world.camera)
-    this.composer.addPass(this.renderPass)
-    this.aoPass = new N8AOPostPass(this.world.stage.scene, this.world.camera, this.width, this.height)
-    this.aoPass.enabled = this.world.settings.ao && this.world.prefs.ao
-    // we can't use this as it traverses the scene, but half our objects are in the octree
-    this.aoPass.autoDetectTransparency = false
-    // full res is pretty expensive
-    this.aoPass.configuration.halfRes = true
-    this.aoPass.configuration.screenSpaceRadius = true
-    this.aoPass.configuration.aoRadius = 64
-    this.aoPass.configuration.distanceFalloff = 0.3
-    this.aoPass.configuration.intensity = 1
-    this.composer.addPass(this.aoPass)
-    this.bloom = new BloomEffect({
-      blendFunction: BlendFunction.ADD,
-      mipmapBlur: true,
-      luminanceThreshold: 1,
-      luminanceSmoothing: 0.3,
-      intensity: 0.5,
-      radius: 0.8,
-    })
-    this.bloomEnabled = this.world.prefs.bloom
-    this.smaa = new SMAAEffect({
-      preset: SMAAPreset.ULTRA,
-    })
-    this.tonemapping = new ToneMappingEffect({
-      mode: ToneMappingMode.ACES_FILMIC,
-    })
-    this.effectPass = new EffectPass(this.world.camera)
-    this.updatePostProcessingEffects()
-    this.composer.addPass(this.effectPass)
+    if (!this.isWebGPU) {
+      this.usePostprocessing = this.world.prefs.postprocessing
+      this.composer = new EffectComposer(this.renderer, {
+        frameBufferType: THREE.HalfFloatType,
+      })
+      this.renderPass = new RenderPass(this.world.stage.scene, this.world.camera)
+      this.composer.addPass(this.renderPass)
+      this.aoPass = new N8AOPostPass(this.world.stage.scene, this.world.camera, this.width, this.height)
+      this.aoPass.enabled = this.world.settings.ao && this.world.prefs.ao
+      // we can't use this as it traverses the scene, but half our objects are in the octree
+      this.aoPass.autoDetectTransparency = false
+      // full res is pretty expensive
+      this.aoPass.configuration.halfRes = true
+      this.aoPass.configuration.screenSpaceRadius = true
+      this.aoPass.configuration.aoRadius = 64
+      this.aoPass.configuration.distanceFalloff = 0.3
+      this.aoPass.configuration.intensity = 1
+      this.composer.addPass(this.aoPass)
+      this.bloom = new BloomEffect({
+        blendFunction: BlendFunction.ADD,
+        mipmapBlur: true,
+        luminanceThreshold: 1,
+        luminanceSmoothing: 0.3,
+        intensity: 0.5,
+        radius: 0.8,
+      })
+      this.bloomEnabled = this.world.prefs.bloom
+      this.smaa = new SMAAEffect({
+        preset: SMAAPreset.ULTRA,
+      })
+      this.tonemapping = new ToneMappingEffect({
+        mode: ToneMappingMode.ACES_FILMIC,
+      })
+      this.effectPass = new EffectPass(this.world.camera)
+      this.updatePostProcessingEffects()
+      this.composer.addPass(this.effectPass)
+    }
     this.world.prefs.on('change', this.onPrefsChange)
     this.resizer = new ResizeObserver(() => {
       this.resize(this.viewport.offsetWidth, this.viewport.offsetHeight)
@@ -173,9 +200,11 @@ export class ClientGraphics extends System {
     previous.removeFromParent()
     this.world.rig.add(camera)
     this.world.camera = camera
-    this.renderPass.mainCamera = camera
-    this.aoPass.camera = camera
-    this.effectPass.mainCamera = camera
+    if (this.composer) {
+      this.renderPass.mainCamera = camera
+      this.aoPass.camera = camera
+      this.effectPass.mainCamera = camera
+    }
     if (this.world.environment?.csm) this.world.environment.csm.camera = camera
     if (this.world.builder?.gizmo) this.world.builder.gizmo.camera = camera
     this.resize(this.width, this.height)
@@ -202,20 +231,33 @@ export class ClientGraphics extends System {
     const size = pixel ? getPixelViewport(width, height) : { width, height }
     this.renderWidth = size.width
     this.renderHeight = size.height
-    this.renderer.setPixelRatio(pixel ? 1 : this.world.prefs.dpr)
+    const dpr = this.world.prefs.dpr
+    this.renderer.setPixelRatio(pixel ? 1 : this.isWebGPU ? Math.min(1, dpr) : dpr)
     this.renderer.setSize(size.width, size.height, false)
     Object.assign(this.renderer.domElement.style, {
       width: `${width}px`,
       height: `${height}px`,
       imageRendering: pixel ? 'pixelated' : 'auto',
     })
-    this.composer.setSize(size.width, size.height)
+    this.composer?.setSize(size.width, size.height)
     this.emit('resize')
     this.render()
   }
 
   render() {
     if (typeof document !== 'undefined' && document.hidden && !this.renderer.xr.isPresenting) return
+    if (this.isWebGPU) {
+      // Leave time for input and simulation while the experimental GPU path is unprofiled.
+      const now = performance.now()
+      if (now < this.nextWebGPUFrame) return
+      this.nextWebGPUFrame = now + 1000 / 30
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+      this.renderer.toneMappingExposure = this.world.environment?.renderExposure ?? 1
+      this.world.camera.updateWorldMatrix(true, false)
+      this.renderer.render(this.world.stage.scene, this.world.camera)
+      this.emit('render')
+      return
+    }
     this.portalAvatars.update()
     const restoreCamera = this.portalAvatars.mapCamera()
     this.renderer.toneMappingExposure = this.world.environment?.renderExposure ?? 1
@@ -286,7 +328,7 @@ export class ClientGraphics extends System {
   }
 
   setLightVisibility(light, visible) {
-    if (!this.renderer?.compileAsync || !this.renderer.extensions.has('KHR_parallel_shader_compile')) {
+    if (!this.renderer?.compileAsync || !this.renderer.extensions?.has('KHR_parallel_shader_compile')) {
       light.visible = visible
       return
     }
@@ -621,7 +663,7 @@ export class ClientGraphics extends System {
   // Like Three's Reflector, render just before drawing the aperture. Three calls
   // this with each XR eye, so each eye gets its own perspective and depth cues.
   renderPortal(portal, eye) {
-    if (this.renderingPortal || this.world.stage.scene.overrideMaterial) return
+    if (this.isWebGPU || this.renderingPortal || this.world.stage.scene.overrideMaterial) return
     portalInverse.copy(portal.matrixWorld).invert()
     const side = v1.setFromMatrixPosition(eye.matrixWorld).applyMatrix4(portalInverse).z >= 0 ? 1 : -1
     if (!portal.doubleside && side < 0) return
@@ -758,6 +800,7 @@ export class ClientGraphics extends System {
   }
 
   async capturePortalArrival(portal) {
+    if (this.isWebGPU) throw new Error('Portal capture requires WebGL')
     const width = 1280
     const height = 720
     const arrival = getPortalArrival(portal)
@@ -853,9 +896,9 @@ export class ClientGraphics extends System {
   onPrefsChange = changes => {
     // pixel ratio
     if (changes.dpr) {
-      this.renderer.setPixelRatio(changes.dpr.value)
       this.resize(this.width, this.height)
     }
+    if (this.isWebGPU) return
     // postprocessing
     if (changes.postprocessing) {
       this.usePostprocessing = changes.postprocessing.value
@@ -911,7 +954,7 @@ export class ClientGraphics extends System {
 
   onSettingsChange = changes => {
     if (changes.renderStyle) this.applyRenderStyle()
-    if (changes.ao) {
+    if (changes.ao && this.aoPass) {
       this.aoPass.enabled = changes.ao.value && this.world.prefs.ao
     }
   }
@@ -948,5 +991,6 @@ export class ClientGraphics extends System {
     this.world.off('build-mode', this.onBuildMode)
     this.world.settings.off('change', this.onSettingsChange)
     this.viewport.removeChild(this.renderer.domElement)
+    if (this.isWebGPU) this.renderer.dispose()
   }
 }

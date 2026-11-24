@@ -6,6 +6,7 @@ import { compilePolyspoonRecipe } from './compilePolyspoonRecipe.js'
 import { compilePolyforkRecipe } from './compilePolyforkRecipe.js'
 import { compileNativePolyfork } from './compileNativePolyfork.js'
 import { resolveNativePolyfork } from './resolveNativePolyfork.js'
+import { prepareNativePolyfork } from './nativePolyforkImport.js'
 import { resolvePolyspoonAsset, applyPolyspoonCatalogPreset } from './polyspoonCatalog.js'
 
 export async function polyspoonRoutes(fastify, {
@@ -107,14 +108,10 @@ export async function polyspoonRoutes(fastify, {
     try {
       const { id, hd, cdnBase, params = {} } = req.body || {}
       if (!params || typeof params !== 'object' || Array.isArray(params) || Buffer.byteLength(JSON.stringify(params)) > 65536) return reply.code(400).send({ error: 'Invalid or oversized model parameters' })
-      let source, compiled
+      let source, bytes, hash
       try {
-        source = await resolveNative({ id, hd, cdnBase })
-        compiled = await compileNative(source)
+        ;({ source, bytes, hash } = await prepareNativePolyfork({ id, hd, cdnBase }, resolveNative, compileNative))
       } catch { return reply.code(400).send({ error: 'Could not obtain or compile the Polyfork model' }) }
-      const sourceHash = createHash('sha256').update(source).digest('hex')
-      const bytes = Buffer.from(`${compiled}\n// source-sha256:${sourceHash}\n`)
-      if (bytes.length > 512000) return reply.code(400).send({ error: 'Compiled Polyfork model is too large' })
       if (minFreeBytes > 0 && typeof assets.freeSpace === 'function') {
         const space = await assets.freeSpace().catch(() => null)
         if (space && space.free - bytes.length - Buffer.byteLength(source) < Math.min(minFreeBytes, Math.floor(space.total * 0.2))) return reply.code(507).send({ error: 'The server is out of storage' })
@@ -123,7 +120,6 @@ export async function polyspoonRoutes(fastify, {
       if (!fit.ok) return reply.code(fit.status).send({ error: fit.error })
       const code = status(req.recipeSocket)
       if (code) return reply.code(code).send({ error: 'Your session or permissions changed' })
-      const hash = createHash('sha256').update(bytes).digest('hex')
       const created = await assets.upload({ name: `${hash}.js`, buffer: bytes })
       if (created !== false) lease.commit(bytes.length + Buffer.byteLength(source))
       if (status(req.recipeSocket)) return reply.code(403).send({ error: 'Your session or permissions changed' })
