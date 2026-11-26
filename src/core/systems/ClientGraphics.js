@@ -84,14 +84,18 @@ export class ClientGraphics extends System {
       try {
         const { WebGPURenderer } = await import('three/webgpu')
         candidate = new WebGPURenderer({ alpha: true })
+        // Keep the original initialization error while WebGPU is under development.
+        candidate._getFallback = null
         await candidate.init()
         if (!candidate.backend.isWebGPUBackend) throw new Error('WebGPU backend unavailable')
+        const { WebGPUPostProcessing } = await import('../extras/WebGPUPostProcessing')
+        this.webGPUPostProcessing = new WebGPUPostProcessing(candidate, this.world.stage.scene, this.world.camera)
+        this.webGPUDirect = url.searchParams.get('webgpuDirect') === '1'
+        this.webGPUShadows = url.searchParams.get('webgpuShadows') !== '0'
         this.renderer = candidate
+        candidate.onDeviceLost = info => this.reportWebGPUFailure('device lost', new Error(info.message), info)
       } catch (error) {
-        candidate?.dispose()
-        console.warn('WebGPU initialization failed. Reloading with WebGL.', error)
-        url.searchParams.set('renderer', 'webgl')
-        window.location.replace(url)
+        candidate?.dispose().catch(disposeError => console.warn('WebGPU disposal failed', disposeError))
         throw error
       }
     } else {
@@ -103,8 +107,8 @@ export class ClientGraphics extends System {
     this.isometricCamera = new THREE.OrthographicCamera(-16, 16, 9, -9, 0.2, 1200)
     this.renderer.setSize(this.width, this.height)
     this.renderer.setClearColor(0xffffff, 0)
-    this.renderer.setPixelRatio(this.isWebGPU ? Math.min(1, this.world.prefs.dpr) : this.world.prefs.dpr)
-    this.renderer.shadowMap.enabled = !this.isWebGPU
+    this.renderer.setPixelRatio(this.world.prefs.dpr)
+    this.renderer.shadowMap.enabled = !this.isWebGPU || (this.webGPUShadows && this.world.prefs.shadows !== 'none')
     if (!this.isWebGPU) {
       this.renderer.domElement.addEventListener('webglcontextrestored', this.onShadowContextRestored)
       this.renderer.localClippingEnabled = true
@@ -232,7 +236,7 @@ export class ClientGraphics extends System {
     this.renderWidth = size.width
     this.renderHeight = size.height
     const dpr = this.world.prefs.dpr
-    this.renderer.setPixelRatio(pixel ? 1 : this.isWebGPU ? Math.min(1, dpr) : dpr)
+    this.renderer.setPixelRatio(pixel ? 1 : dpr)
     this.renderer.setSize(size.width, size.height, false)
     Object.assign(this.renderer.domElement.style, {
       width: `${width}px`,
@@ -242,6 +246,13 @@ export class ClientGraphics extends System {
     this.composer?.setSize(size.width, size.height)
     this.emit('resize')
     this.render()
+  }
+
+  reportWebGPUFailure(phase, error, details) {
+    if (this.nextWebGPUFrame === Infinity) return
+    this.nextWebGPUFrame = Infinity
+    if (details) console.error(`WebGPU ${phase}`, error, details)
+    else console.error(`WebGPU ${phase}`, error)
   }
 
   render() {
@@ -254,7 +265,18 @@ export class ClientGraphics extends System {
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping
       this.renderer.toneMappingExposure = this.world.environment?.renderExposure ?? 1
       this.world.camera.updateWorldMatrix(true, false)
-      this.renderer.render(this.world.stage.scene, this.world.camera)
+      const { postprocessing, bloom, ao } = this.world.prefs
+      const useEffects = postprocessing && !this.webGPUDirect && this.renderStyle === 'standard'
+      try {
+        if (useEffects) {
+          this.webGPUPostProcessing.render(Boolean(bloom), Boolean(ao && this.world.settings.ao))
+        } else {
+          this.renderer.render(this.world.stage.scene, this.world.camera)
+        }
+      } catch (error) {
+        this.reportWebGPUFailure('render failed', error)
+        return
+      }
       this.emit('render')
       return
     }
@@ -898,7 +920,10 @@ export class ClientGraphics extends System {
     if (changes.dpr) {
       this.resize(this.width, this.height)
     }
-    if (this.isWebGPU) return
+    if (this.isWebGPU) {
+      if (changes.shadows) this.renderer.shadowMap.enabled = this.webGPUShadows && changes.shadows.value !== 'none'
+      return
+    }
     // postprocessing
     if (changes.postprocessing) {
       this.usePostprocessing = changes.postprocessing.value
@@ -991,6 +1016,10 @@ export class ClientGraphics extends System {
     this.world.off('build-mode', this.onBuildMode)
     this.world.settings.off('change', this.onSettingsChange)
     this.viewport.removeChild(this.renderer.domElement)
-    if (this.isWebGPU) this.renderer.dispose()
+    this.webGPUPostProcessing?.dispose()
+    if (this.isWebGPU) {
+      this.renderer.onDeviceLost = () => {}
+      this.renderer.dispose()
+    }
   }
 }

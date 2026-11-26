@@ -247,7 +247,7 @@ export class World extends EventEmitter {
 
   setupMaterial = material => {
     if (this.isPreview) return // Preview sunlight uses ordinary lighting, without CSM shadow shaders.
-    this.environment.csm?.setupMaterial(material)
+    this.environment.csm?.setupMaterial?.(material)
   }
 
   setHot(item, hot) {

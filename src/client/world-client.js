@@ -48,9 +48,9 @@ export function Client({ wsUrl, onSetup }) {
       onSetup?.(world, config)
       // the boot watchdog in index.html stops waiting once the local player is in
       world.on('ready', () => globalThis.__worldBoot?.ready?.())
-      world.init(config)
+      await world.init(config)
     }
-    init()
+    init().catch(error => console.error('World startup failed', error))
   }, [])
   return (
     <div

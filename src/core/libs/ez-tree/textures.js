@@ -47,61 +47,47 @@ const barkTypes = {
   willow: 'willow',
 }
 
-const barkCache = new Map()
-const leafCache = new Map()
+const textureCache = new Map()
 
 function loadTexture(url, color = false) {
-  const texture = textureLoader.load(url)
-  texture.premultiplyAlpha = true
-  if (color) texture.colorSpace = THREE.SRGBColorSpace
-  return texture
-}
-
-function getBarkMaps(type) {
-  const sourceType = barkTypes[type] || 'oak'
-  if (!barkCache.has(sourceType)) {
-    const maps = Object.fromEntries(
-      Object.entries(barkSources[sourceType]).map(([kind, url]) => [
-        kind,
-        loadTexture(url, kind === 'color'),
-      ])
-    )
-    barkCache.set(sourceType, maps)
+  if (!textureCache.has(url)) {
+    const loading = textureLoader.loadAsync(url).then(texture => {
+      texture.premultiplyAlpha = true
+      if (color) texture.colorSpace = THREE.SRGBColorSpace
+      return texture
+    }).catch(error => {
+      textureCache.delete(url)
+      throw new Error(`Failed to load tree texture ${url}`, { cause: error })
+    })
+    textureCache.set(url, loading)
   }
-  return barkCache.get(sourceType)
-}
-
-function getLeafMap(type) {
-  const sourceType = leafSources[type] ? type : 'oak'
-  if (!leafCache.has(sourceType)) {
-    leafCache.set(sourceType, loadTexture(leafSources[sourceType], true))
-  }
-  return leafCache.get(sourceType)
+  return textureCache.get(url)
 }
 
 /**
  * Fill missing maps using the texture set associated with the tree preset.
  * Bark maps are cloned per asset because EZ-Tree applies each tree's texture
  * scale to the supplied maps. Leaf maps are shared and treated as read-only.
- * @returns {THREE.Texture[]} Textures owned by the generated tree asset
+ * @returns {Promise<THREE.Texture[]>} Textures owned by the generated tree asset
  */
-export function applyTreeTextureDefaults(options) {
-  const ownedTextures = []
+export async function applyTreeTextureDefaults(options) {
   const bark = options.bark
+  const barkSourcesForType = barkSources[barkTypes[bark?.type] || 'oak']
+  const missingBarkMaps = bark?.textured !== false && bark?.maps
+    ? Object.entries(barkSourcesForType).filter(([kind]) => !bark.maps[kind])
+    : []
+  const leaves = options.leaves
+  const [maps, leafMap] = await Promise.all([
+    Promise.all(missingBarkMaps.map(async ([kind, url]) => [kind, await loadTexture(url, kind === 'color')])),
+    leaves && !leaves.map ? loadTexture(leafSources[leaves.type] || leafSources.oak, true) : null,
+  ])
 
-  if (bark?.textured !== false && bark?.maps) {
-    const defaults = getBarkMaps(bark.type)
-    for (const [kind, texture] of Object.entries(defaults)) {
-      if (bark.maps[kind]) continue
-      const clone = texture.clone()
-      bark.maps[kind] = clone
-      ownedTextures.push(clone)
-    }
+  const ownedTextures = []
+  for (const [kind, texture] of maps) {
+    const clone = texture.clone()
+    bark.maps[kind] = clone
+    ownedTextures.push(clone)
   }
-
-  if (options.leaves && !options.leaves.map) {
-    options.leaves.map = getLeafMap(options.leaves.type)
-  }
-
+  if (leafMap) leaves.map = leafMap
   return ownedTextures
 }

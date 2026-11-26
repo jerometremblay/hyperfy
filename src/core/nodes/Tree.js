@@ -62,7 +62,7 @@ function disposeTree(tree) {
   for (const material of materials) material.dispose()
 }
 
-function createTreeAsset(Tree, preset, options, seed, key, applyTextureDefaults) {
+async function createTreeAsset(Tree, preset, options, seed, key, applyTextureDefaults) {
   let tree
   let ownedTextures = []
   try {
@@ -70,7 +70,7 @@ function createTreeAsset(Tree, preset, options, seed, key, applyTextureDefaults)
     tree.options.copy(preset)
     tree.options.copy(options)
     if (seed !== null) tree.options.seed = seed
-    ownedTextures = applyTextureDefaults(tree.options)
+    ownedTextures = await applyTextureDefaults(tree.options)
     tree.generateLODs()
     tree.updateMatrixWorld(true)
 
@@ -97,14 +97,18 @@ function createTreeAsset(Tree, preset, options, seed, key, applyTextureDefaults)
   }
 }
 
-function acquireTreeAsset(world, Tree, presetName, preset, options, seed, applyTextureDefaults, node) {
+async function acquireTreeAsset(world, Tree, presetName, preset, options, seed, applyTextureDefaults, node) {
   const key = getTreeAssetKey(presetName, seed, options)
   const assets = getWorldTreeAssets(world)
-  let asset = assets.get(key)
-  if (!asset) {
-    asset = createTreeAsset(Tree, preset, options, seed, key, applyTextureDefaults)
-    assets.set(key, asset)
+  let loading = assets.get(key)
+  if (!loading) {
+    loading = createTreeAsset(Tree, preset, options, seed, key, applyTextureDefaults).catch(error => {
+      assets.delete(key)
+      throw error
+    })
+    assets.set(key, loading)
   }
+  const asset = await loading
   asset.users.add(node)
   return asset
 }
@@ -131,7 +135,7 @@ function releaseTreeAsset(world, asset, node) {
   if (asset.users.size) return
 
   const assets = treeAssetsByWorld.get(world)
-  if (assets?.get(asset.key) === asset) assets.delete(asset.key)
+  assets?.delete(asset.key)
   for (const { geometry } of asset.meshes) {
     world.stage.releaseGeometry(geometry)
   }
@@ -258,7 +262,7 @@ export class TreeNode extends Node {
         throw new Error(`unknown preset "${this._preset}" (available: ${Object.keys(TreePreset).join(', ')})`)
       }
 
-      asset = acquireTreeAsset(
+      asset = await acquireTreeAsset(
         this.ctx.world,
         Tree,
         this._preset,

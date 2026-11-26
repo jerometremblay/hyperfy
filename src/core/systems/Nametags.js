@@ -189,6 +189,26 @@ export class Nametags extends System {
     this.mesh.count = 0
   }
 
+  async init() {
+    if (!this.world.graphics.isWebGPU) return
+    const { MeshBasicNodeMaterial } = await import('three/webgpu')
+    const { attribute, cross, positionLocal, texture, uniform, uv, vec2 } = await import('three/tsl')
+    const material = new MeshBasicNodeMaterial({
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+    })
+    const orientation = uniform(this.world.rig.quaternion, 'vec4')
+    const offset = cross(orientation.xyz, positionLocal).mul(2)
+    material.positionNode = positionLocal.add(offset.mul(orientation.w)).add(cross(orientation.xyz, offset))
+    const atlasUV = uv().flipY().div(vec2(PER_ROW, PER_COLUMN)).add(attribute('coords', 'vec2'))
+    const atlas = texture(this.texture, atlasUV)
+    material.colorNode = atlas.rgb
+    material.opacityNode = atlas.a
+    this.material.dispose()
+    this.material = this.mesh.material = material
+  }
+
   start() {
     this.world.stage.scene.add(this.mesh)
     this.world.on('xrSession', this.onXRSession)

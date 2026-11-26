@@ -121,8 +121,12 @@ export class ClientEnvironment extends System {
     this.destroyed = false
   }
 
-  init({ baseEnvironment }) {
+  async init({ baseEnvironment }) {
     this.base = baseEnvironment
+    if (this.world.graphics?.isWebGPU) {
+      const { WebGPUSun } = await import('../extras/WebGPUSun')
+      this.WebGPUSun = WebGPUSun
+    }
   }
 
   async start() {
@@ -468,7 +472,15 @@ export class ClientEnvironment extends System {
 
   buildCSM() {
     const options = csmLevels[this.world.prefs.shadows]
-    if (this.csm) {
+    if (this.WebGPUSun) {
+      this.csm?.dispose()
+      this.csm = new this.WebGPUSun(this.world.stage.scene, options)
+      if (this.skyInfo) {
+        this.csm.lightDirection = this.skyInfo.sunDirection
+        this.csm.lights[0].intensity = this.skyInfo.sunIntensity
+        this.csm.lights[0].color.set(this.skyInfo.sunColor)
+      }
+    } else if (this.csm) {
       this.csm.updateCascades(options.cascades)
       this.csm.updateShadowMapSize(options.shadowMapSize)
       this.csm.lightDirection = this.skyInfo.sunDirection

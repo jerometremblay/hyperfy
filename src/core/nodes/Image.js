@@ -92,7 +92,14 @@ export class Image extends Node {
     if (!this._src) return
     const n = ++this.n
     let image = this.ctx.world.loader.get('image', this._src)
-    if (!image) image = await this.ctx.world.loader.load('image', this._src)
+    if (!image) {
+      try {
+        image = await this.ctx.world.loader.load('image', this._src)
+      } catch (error) {
+        if (this.n === n) console.warn('Failed to load image', error)
+        return
+      }
+    }
     if (this.n !== n) return
     this.unbuild()
     const imgAspect = image.width / image.height
