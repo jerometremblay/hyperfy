@@ -77,6 +77,7 @@ export class Light extends Node {
 
     this.ctx.world.stage.scene.add(this.light)
 
+    this.light.userData.appId = this.ctx.entity?.data.id
     this.updateLightPosition()
   }
 

@@ -79,6 +79,8 @@ export class ClientGraphics extends System {
     this.height = this.viewport.offsetHeight
     this.aspect = this.width / this.height
     const url = new URL(window.location.href)
+    this.lightConeApps = new Set()
+    this.lightConeHelpers = new Map()
     if (url.searchParams.get('renderer') === 'webgpu') {
       let candidate
       try {
@@ -264,6 +266,31 @@ export class ClientGraphics extends System {
     else console.error(`WebGPU ${phase}`, error)
   }
 
+  updateLightCones() {
+    const scene = this.world.stage.scene
+    const visibleLights = new Set()
+    if (this.lightConeApps.size) {
+      scene.traverseVisible(light => {
+        if (light.isSpotLight && this.lightConeApps.has(light.userData.appId)) visibleLights.add(light)
+      })
+    }
+    for (const [light, helper] of this.lightConeHelpers) {
+      if (visibleLights.has(light)) continue
+      helper.removeFromParent()
+      helper.dispose()
+      this.lightConeHelpers.delete(light)
+    }
+    for (const light of visibleLights) {
+      let helper = this.lightConeHelpers.get(light)
+      if (!helper) {
+        helper = new THREE.SpotLightHelper(light, 0xffd25a)
+        this.lightConeHelpers.set(light, helper)
+        scene.add(helper)
+      }
+      helper.update()
+    }
+  }
+
   render() {
     if (typeof document !== 'undefined' && document.hidden && !this.renderer.xr.isPresenting) return
     if (this.isWebGPU) {
@@ -271,6 +298,7 @@ export class ClientGraphics extends System {
       const now = performance.now()
       if (now < this.nextWebGPUFrame) return
       this.nextWebGPUFrame = now + 1000 / 30
+      if (this.lightConeApps?.size || this.lightConeHelpers?.size) this.updateLightCones()
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping
       this.renderer.toneMappingExposure = this.world.environment?.renderExposure ?? 1
       this.world.camera.updateWorldMatrix(true, false)
@@ -300,6 +328,7 @@ export class ClientGraphics extends System {
     try {
       this.cameraOcclusion.update(!restoreCamera && !this.renderer.xr.isPresenting)
       this.updateLightVisibility()
+      if (this.lightConeApps?.size || this.lightConeHelpers?.size) this.updateLightCones()
       disabled = this.renderer.shadowMap.enabled
         ? limitLightShadows(
             this.world.stage.scene,
@@ -1017,6 +1046,11 @@ export class ClientGraphics extends System {
     this.lightDraws.clear()
     this.lightVisibility.clear()
     this.lightCompilation = null
+    for (const helper of this.lightConeHelpers?.values() ?? []) {
+      helper.removeFromParent()
+      helper.dispose()
+    }
+    this.lightConeHelpers?.clear()
     this.photos.destroy()
     this.cameraOcclusion.clear()
     this.portalAvatars.destroy()

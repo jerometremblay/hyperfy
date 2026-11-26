@@ -161,6 +161,21 @@ export function ProfilerPanel({ world }) {
             <>
               <h3>{selected.name}</h3>
               <small>App {selected.id}</small>
+              {selected.lights > 0 && (
+                <label>
+                  <input
+                    type='checkbox'
+                    checked={world.graphics.lightConeApps.has(selected.id)}
+                    onChange={event => {
+                      const apps = world.graphics.lightConeApps
+                      if (event.target.checked) apps.add(selected.id)
+                      else apps.delete(selected.id)
+                      refresh(n => n + 1)
+                    }}
+                  />{' '}
+                  Show spotlight cones
+                </label>
+              )}
               <dl>
                 <dt>Client script CPU (smoothed)</dt>
                 <dd>{number(selected.cpu)} ms/s</dd>
