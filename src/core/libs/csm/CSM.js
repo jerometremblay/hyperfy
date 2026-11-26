@@ -631,6 +631,12 @@ export class CSM {
   update() {
     for (let i = 0; i < this.frustums.length; i++) {
       const light = this.lights[i]
+      // Keep cascade light slots stable while the sun contributes no light.
+      light.shadow.autoUpdate = light.intensity !== 0
+      if (!light.shadow.autoUpdate) {
+        light.shadow.needsUpdate = false
+        continue
+      }
       const shadowCam = light.shadow.camera
       const texelWidth = (shadowCam.right - shadowCam.left) / this.shadowMapSize
       const texelHeight = (shadowCam.top - shadowCam.bottom) / this.shadowMapSize

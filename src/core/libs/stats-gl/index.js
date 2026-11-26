@@ -123,7 +123,7 @@ class Stats {
           this.resizePanel(this.gpuPanel, 2)
         }
         if (this.gpuPanelCompute) {
-          this.resizePanel(this.gpuPanelCompute, 3)
+          this.resizePanel(this.gpuPanelCompute, 4)
         }
       })
     }
@@ -209,11 +209,10 @@ class Stats {
     }
 
     if (canvasOrGL.isWebGPURenderer) {
-      canvasOrGL.backend.trackTimestamp = true
-
-      if (await canvasOrGL.hasFeatureAsync('timestamp-query')) {
+      if (canvasOrGL.hasFeature('timestamp-query')) {
+        canvasOrGL.backend.trackTimestamp = true
+        this.webGPURenderer = canvasOrGL
         this.gpuPanel = this.addPanel(new Panel('GPU', '#ff0', '#220'), 2)
-        this.gpuPanelCompute = this.addPanel(new Panel('CPT', '#e1e1e1', '#212121'), 3)
         this.info = canvasOrGL.info
       }
       return
@@ -294,10 +293,31 @@ class Stats {
     })
   }
 
+  async resolveWebGPUTimestamps() {
+    if (this.resolvingTimestamps) return
+    this.resolvingTimestamps = true
+    try {
+      const renderer = this.webGPURenderer
+      const compute = this.info.compute.calls > 0
+      const [, computeDuration] = await Promise.all([
+        renderer.resolveTimestampsAsync('render'),
+        compute ? renderer.resolveTimestampsAsync('compute') : undefined,
+      ])
+      if (computeDuration !== undefined && !this.gpuPanelCompute) {
+        this.gpuPanelCompute = this.addPanel(new Panel('CPT', '#e1e1e1', '#212121'), 4)
+      }
+    } catch (error) {
+      console.warn('WebGPU timestamp readback failed', error)
+    } finally {
+      this.resolvingTimestamps = false
+    }
+  }
+
   update() {
     if (this.info === undefined) {
       this.processGpuQueries()
     } else {
+      this.resolveWebGPUTimestamps()
       this.totalGpuDuration = this.info.render.timestamp
       this.totalGpuDurationCompute = this.info.compute.timestamp
       this.addToAverage(this.totalGpuDurationCompute, this.averageGpuCompute)

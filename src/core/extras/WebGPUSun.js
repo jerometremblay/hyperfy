@@ -28,6 +28,7 @@ export class WebGPUSun {
   }
 
   update() {
+    this.light.visible = this.light.intensity !== 0
     this.light.position.copy(this.lightDirection).negate()
   }
 
