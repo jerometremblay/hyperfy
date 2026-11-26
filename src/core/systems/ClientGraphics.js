@@ -82,7 +82,16 @@ export class ClientGraphics extends System {
     if (url.searchParams.get('renderer') === 'webgpu') {
       let candidate
       try {
-        const { WebGPURenderer } = await import('three/webgpu')
+        const { WebGPURenderer, MeshStandardNodeMaterial } = await import('three/webgpu')
+        const { attribute } = await import('three/tsl')
+        this.createWebGPUUberMaterial = source => {
+          const material = new MeshStandardNodeMaterial()
+          THREE.MeshStandardMaterial.prototype.copy.call(material, source)
+          material.emissiveNode = attribute('instanceEmissive', 'vec3').mul(
+            attribute('instanceEmissiveIntensity', 'float')
+          )
+          return material
+        }
         candidate = new WebGPURenderer({ alpha: true })
         // Keep the original initialization error while WebGPU is under development.
         candidate._getFallback = null

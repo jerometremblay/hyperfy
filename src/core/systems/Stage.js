@@ -290,8 +290,9 @@ export class Stage extends System {
   linkedMaterial(id, raw, uberShader) {
     let material = this.linkedMaterials.get(id)
     if (!material) {
-      material = this.createMaterial({ raw })
-      if (uberShader) installUberShader(material.raw)
+      const createRaw = uberShader ? this.world.graphics?.createWebGPUUberMaterial : null
+      material = this.createMaterial({ raw, createRaw })
+      if (uberShader && !createRaw) installUberShader(material.raw)
       this.linkedMaterials.set(id, material)
     }
     return material
@@ -371,7 +372,7 @@ export class Stage extends System {
     const material = {}
     let raw
     if (options.raw) {
-      raw = options.raw.clone()
+      raw = options.createRaw ? options.createRaw(options.raw) : options.raw.clone()
       const sourceMaterial = options.raw
       const sourceOnBeforeCompile = sourceMaterial.onBeforeCompile
       raw.customProgramCacheKey = () => sourceMaterial.customProgramCacheKey()
@@ -1092,6 +1093,7 @@ class Model {
     // This draw represents one instance with ordinary material properties.
     // Keep the source hooks (wind, CSM, etc), without the batch-only attributes.
     if (raw.defines) delete raw.defines.USE_UBER_SHADER
+    if (this.uberShader && raw.isNodeMaterial) raw.emissiveNode = null
     if (source.color) raw.color.copy(source.color)
     if (source.emissive) raw.emissive.copy(source.emissive)
     raw.emissiveIntensity = source.emissiveIntensity
