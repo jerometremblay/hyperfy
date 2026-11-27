@@ -358,3 +358,34 @@ test('photo hiding affects one linked instance and restores it without moving th
   first.destroy()
   second.destroy()
 })
+
+test('linked furniture switches environment maps when moved across the room boundary', () => {
+  const stage = createStage()
+  const indoorMap = new THREE.CubeTexture()
+  stage.world.graphics = {
+    indoorEnvironment: { getMap: node => node.ctx.entity.x > 0 ? indoorMap : null },
+  }
+  const entity = { isApp: true, x: 0 }
+  const geometry = new THREE.BoxGeometry()
+  const material = new THREE.MeshStandardMaterial()
+  const insert = entity => stage.insert({
+    linked: true, geometry, material, node: { ctx: { entity } }, matrix: new THREE.Matrix4(),
+  })
+  const furniture = insert(entity)
+  const outside = insert({ isApp: true, x: -1 })
+  entity.x = 2
+  furniture.move(new THREE.Matrix4().makeTranslation(2, 0, 0))
+  stage.refreshIndoorEnvironments()
+  const batches = () => [...stage.models.values()].filter(model => model.items.length)
+  assert.deepEqual(batches().map(model => model.material.raw.envMap), [null, indoorMap])
+  entity.x = -2
+  furniture.move(new THREE.Matrix4().makeTranslation(-2, 0, 0))
+  stage.refreshIndoorEnvironments()
+  assert.deepEqual(batches().map(model => model.items.length), [2])
+  furniture.destroy()
+  outside.destroy()
+  stage.destroy()
+  geometry.dispose()
+  material.dispose()
+  indoorMap.dispose()
+})

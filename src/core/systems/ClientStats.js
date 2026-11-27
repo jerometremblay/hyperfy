@@ -30,7 +30,7 @@ export class ClientStats extends System {
     this.ui = ui
     this.container = document.createElement('div')
     this.container.style.cssText =
-      'position:absolute;top:0;right:0;width:360px;max-width:100vw;display:flex;flex-direction:column;pointer-events:auto;z-index:35;'
+      'position:absolute;top:0;right:0;width:450px;max-width:100vw;display:flex;flex-direction:column;pointer-events:auto;z-index:35;'
     this.extension = document.createElement('div')
     // The profiler portal sits outside CoreUI, so mark its native events too.
     for (const event of UI_EVENTS) {
@@ -79,12 +79,19 @@ export class ClientStats extends System {
         this.container.appendChild(this.stats.dom)
         this.container.appendChild(this.extension)
       }
+      this.stats.resetRates()
+      this.world.graphics.on('render', this.onRender)
       this.ui.appendChild(this.container)
     } else {
+      this.world.graphics.off('render', this.onRender)
       this.world.profiler?.toggle(false)
       this.container.remove()
     }
     this.emit('change')
+  }
+
+  onRender = () => {
+    this.stats.recordFrame()
   }
 
   preTick() {

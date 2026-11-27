@@ -22,6 +22,7 @@ class Stats {
   prevTime
   prevCpuTime
   frames
+  ticks = 0
   averageCpu
   averageGpu
   averageGpuCompute
@@ -93,6 +94,7 @@ class Stats {
     this.queryCreated = false
 
     this.fpsPanel = this.addPanel(new Panel('FPS', '#0ff', '#002'), 0)
+    this.tickPanel = this.addPanel(new Panel('TPS', '#9cf', '#124'), 5)
     this.msPanel = this.addPanel(new Panel('CPU', '#0f0', '#020'), 1)
     this.gpuPanel = null
     this.gpuPanelCompute = null
@@ -118,6 +120,7 @@ class Stats {
       window.addEventListener('resize', () => {
         this.resizePanel(this.fpsPanel, 0)
         this.resizePanel(this.msPanel, 1)
+        this.resizePanel(this.tickPanel, 5)
 
         if (this.gpuPanel) {
           this.resizePanel(this.gpuPanel, 2)
@@ -343,8 +346,18 @@ class Stats {
     this.beginTime = this.endInternal()
   }
 
-  endInternal() {
+  recordFrame() {
     this.frames++
+  }
+
+  resetRates() {
+    this.frames = 0
+    this.ticks = 0
+    this.prevTime = performance.now()
+  }
+
+  endInternal() {
+    this.ticks++
     const time = (performance || Date).now()
 
     if (time >= this.prevCpuTime + 1000 / this.logsPerSecond) {
@@ -361,10 +374,13 @@ class Stats {
     if (time >= this.prevTime + 1000) {
       const fps = (this.frames * 1000) / (time - this.prevTime)
 
+      const tps = (this.ticks * 1000) / (time - this.prevTime)
       this.fpsPanel.update(fps, fps, 100, 100, 0)
+      this.tickPanel.update(tps, tps, 100, 100, 0)
 
       this.prevTime = time
       this.frames = 0
+      this.ticks = 0
     }
 
     return time

@@ -20,6 +20,7 @@ import { PortalAvatars } from '../extras/PortalAvatars'
 import { PhotoCapture } from '../extras/PhotoCapture'
 import { getPixelViewport, ISOMETRIC_VIEW_HEIGHT } from '../extras/isometricView'
 import { CachedLightShadows } from '../extras/CachedLightShadows'
+import { IndoorEnvironment } from '../extras/IndoorEnvironment'
 import { CameraOcclusion } from '../extras/CameraOcclusion'
 
 // NOTE: postprocessing is pinned to 6.x. The 7.x GeometryPass renders the scene
@@ -84,7 +85,7 @@ export class ClientGraphics extends System {
     if (url.searchParams.get('renderer') === 'webgpu') {
       let candidate
       try {
-        const { WebGPURenderer, MeshStandardNodeMaterial } = await import('three/webgpu')
+        const { WebGPURenderer, MeshStandardNodeMaterial, CubeRenderTarget } = await import('three/webgpu')
         const { attribute } = await import('three/tsl')
         this.createWebGPUUberMaterial = source => {
           const material = new MeshStandardNodeMaterial()
@@ -95,6 +96,7 @@ export class ClientGraphics extends System {
           return material
         }
         candidate = new WebGPURenderer({ alpha: true })
+        candidate.disableEnvironmentSpecular = url.searchParams.get('environmentSpecular') === '0'
         // Keep the original initialization error while WebGPU is under development.
         candidate._getFallback = null
         await candidate.init()
@@ -103,6 +105,9 @@ export class ClientGraphics extends System {
         this.webGPUPostProcessing = new WebGPUPostProcessing(candidate, this.world.stage.scene, this.world.camera)
         this.webGPUDirect = url.searchParams.get('webgpuDirect') === '1'
         this.webGPUShadows = url.searchParams.get('webgpuShadows') !== '0'
+        if (url.searchParams.get('environmentHDR') !== '0' && url.searchParams.get('indoorEnvironment') !== '0') {
+          this.indoorEnvironment = new IndoorEnvironment(this.world, CubeRenderTarget)
+        }
         this.renderer = candidate
         candidate.onDeviceLost = info => this.reportWebGPUFailure('device lost', new Error(info.message), info)
       } catch (error) {
@@ -305,6 +310,7 @@ export class ClientGraphics extends System {
       const { postprocessing, bloom, ao } = this.world.prefs
       const useEffects = postprocessing && !this.webGPUDirect && this.renderStyle === 'standard'
       try {
+        this.indoorEnvironment?.capture(this.renderer)
         if (useEffects) {
           this.webGPUPostProcessing.render(Boolean(bloom), Boolean(ao && this.world.settings.ao))
         } else {
@@ -1034,6 +1040,7 @@ export class ClientGraphics extends System {
   }
 
   destroy() {
+    this.indoorEnvironment?.dispose()
     this.cachedLightShadows.dispose()
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.onShadowContextRestored)
     this.lightCompilation?.shadowTarget?.dispose()

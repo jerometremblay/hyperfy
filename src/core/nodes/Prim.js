@@ -381,7 +381,8 @@ export class Prim extends Node {
       // Create visual if visible
       if (this._opacity > 0) {
         // Create mesh
-        this.handle = this.ctx.world.stage.insertLinked({
+        this.handle = this.ctx.world.stage.insert({
+          linked: true,
           geometry,
           material,
           uberShader: true,

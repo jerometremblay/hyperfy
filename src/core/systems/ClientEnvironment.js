@@ -123,6 +123,8 @@ export class ClientEnvironment extends System {
 
   async init({ baseEnvironment }) {
     this.base = baseEnvironment
+    this.disableEnvironmentHDR =
+      typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('environmentHDR') === '0'
     if (this.world.graphics?.isWebGPU) {
       const { WebGPUSun } = await import('../extras/WebGPUSun')
       this.WebGPUSun = WebGPUSun
@@ -308,7 +310,7 @@ export class ClientEnvironment extends System {
     let bgTexture
     if (bgUrl) bgTexture = await this.world.loader.load('texture', bgUrl)
     let hdrTexture
-    if (hdrUrl) hdrTexture = await this.world.loader.load('hdr', hdrUrl)
+    if (hdrUrl && !this.disableEnvironmentHDR) hdrTexture = await this.world.loader.load('hdr', hdrUrl)
     if (n !== this.skyN) return
 
     if (bgTexture) {
@@ -323,7 +325,9 @@ export class ClientEnvironment extends System {
       this.sky.visible = false
     }
 
-    if (hdrTexture) {
+    if (this.disableEnvironmentHDR) {
+      this.world.stage.scene.environment = null
+    } else if (hdrTexture) {
       // hdrTexture.colorSpace = THREE.NoColorSpace
       // hdrTexture.colorSpace = THREE.SRGBColorSpace
       // hdrTexture.colorSpace = THREE.LinearSRGBColorSpace

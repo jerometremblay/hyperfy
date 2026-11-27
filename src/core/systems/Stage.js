@@ -107,6 +107,7 @@ export class Stage extends System {
     super(world)
     this.scene = new THREE.Scene()
     this.sparkRenderer = null
+    this.indoorHandles = new Set()
     this.models = new Map() // id -> Model
     this.splatMeshes = new Map() // id -> SplatMesh instances
     this.raycastObjects = new Set()
@@ -233,11 +234,50 @@ export class Stage extends System {
   }
 
   insert(options) {
-    if (options.linked) {
-      return this.insertLinked(options)
-    } else {
-      return this.insertSingle(options)
+    const insert = options.linked ? this.insertLinked : this.insertSingle
+    const indoor = this.world.graphics?.indoorEnvironment
+    if (!indoor || !options.node.ctx?.entity?.isApp || !options.material.isMeshStandardMaterial || options.material.envMap) {
+      return insert.call(this, options)
     }
+
+    let envMap = indoor.getMap(options.node)
+    let matrix = options.matrix
+    let handle = insert.call(this, { ...options, envMap })
+    const instanceValues = new Map()
+    const refresh = () => {
+      const nextMap = indoor.getMap(options.node)
+      if (nextMap === envMap) return
+      const nextHandle = insert.call(this, { ...options, matrix, envMap: nextMap })
+      for (const [method, value] of instanceValues) nextHandle[method](value)
+      handle.destroy()
+      handle = nextHandle
+      envMap = nextMap
+    }
+    this.indoorHandles.add(refresh)
+    return {
+      get material() { return handle.material },
+      get occludesCamera() { return handle.occludesCamera },
+      clipForCamera: plane => handle.clipForCamera(plane),
+      hideForPhoto: () => handle.hideForPhoto(),
+      ...Object.fromEntries(['setColor', 'setEmissive', 'setEmissiveIntensity'].map(method => [method, value => {
+        instanceValues.set(method, value)
+        handle[method](value)
+      }])),
+      move: nextMatrix => {
+        matrix = nextMatrix
+        refresh()
+        handle.move(matrix)
+      },
+      destroy: () => {
+        this.indoorHandles.delete(refresh)
+        handle.destroy()
+      },
+    }
+  }
+
+  refreshIndoorEnvironments() {
+    for (const refresh of this.indoorHandles) refresh()
+    for (const model of this.models.values()) model.clean()
   }
 
   insertRaycastObject({ object, node }) {
@@ -262,18 +302,18 @@ export class Stage extends System {
     }
   }
 
-  insertLinked({ geometry, material, uberShader, castShadow, receiveShadow, node, matrix }) {
+  insertLinked({ geometry, material, uberShader, castShadow, receiveShadow, node, matrix, envMap }) {
     // canonical flags, so a boxed boolean cannot mint Model or material keys through its own toString
     uberShader = uberShader === true
     castShadow = castShadow === true
     receiveShadow = receiveShadow === true
-    const id = `${geometry.uuid}/${material.uuid}/${uberShader}/${castShadow}/${receiveShadow}`
+    const id = `${geometry.uuid}/${material.uuid}/${uberShader}/${castShadow}/${receiveShadow}${envMap ? `/${envMap.uuid}` : ''}`
     if (!this.models.has(id)) {
       const model = new Model(
         this,
         id,
         geometry,
-        this.linkedMaterial(id, material, uberShader),
+        this.linkedMaterial(id, material, uberShader, envMap),
         uberShader,
         castShadow,
         receiveShadow
@@ -287,11 +327,11 @@ export class Stage extends System {
 
   // the uber-shader hook is installed once per material, when it is first created (a rebuilt Model must not wrap it
   // again: the wrapped hook re-declares the instance attributes and the shader fails to compile)
-  linkedMaterial(id, raw, uberShader) {
+  linkedMaterial(id, raw, uberShader, envMap) {
     let material = this.linkedMaterials.get(id)
     if (!material) {
       const createRaw = uberShader ? this.world.graphics?.createWebGPUUberMaterial : null
-      material = this.createMaterial({ raw, createRaw })
+      material = this.createMaterial({ raw, createRaw, envMap })
       if (uberShader && !createRaw) installUberShader(material.raw)
       this.linkedMaterials.set(id, material)
     }
@@ -310,8 +350,8 @@ export class Stage extends System {
     }
   }
 
-  insertSingle({ geometry, material, castShadow, receiveShadow, node, matrix }) {
-    material = this.createMaterial({ raw: material })
+  insertSingle({ geometry, material, castShadow, receiveShadow, node, matrix, envMap }) {
+    material = this.createMaterial({ raw: material, envMap })
     const mesh = new THREE.Mesh(geometry, material.raw)
     mesh.castShadow = castShadow
     mesh.receiveShadow = receiveShadow
@@ -430,6 +470,7 @@ export class Stage extends System {
         }
       }
     }
+    if (options.envMap) raw.envMap = options.envMap
     this.world.setupMaterial(raw)
     const proxy = {
       get id() {
@@ -816,6 +857,7 @@ export class Stage extends System {
     for (const model of [...this.models.values()]) model.release()
     for (const material of this.linkedMaterials.values()) disposeMaterial(material)
     this.models.clear()
+    this.indoorHandles.clear()
     this.linkedMaterials.clear()
     this.defaultMaterial?.dispose()
     this.raycastObjects.clear()

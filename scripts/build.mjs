@@ -77,13 +77,37 @@ const clientHtmlDest = path.join(rootDir, 'build/public/index.html')
     plugins: [
       hyperfySkillPlugin(),
       {
-        name: 'three-webgpu-null-texture',
+        name: 'three-webgpu-patches',
         setup(build) {
           build.onLoad({ filter: /[\\/]three\.webgpu\.js$/ }, async ({ path: file }) => {
             const source = await fs.readFile(file, 'utf-8')
             // Preserve Three's fallback texture when an image has no source yet.
             const guard = /image === undefined(?= \) \{\s*warn\( 'Renderer: Texture marked for update but image is undefined\.' )/
-            return { contents: source.replace(guard, 'image === null || image === undefined'), loader: 'js' }
+            // Filter sprites and geometry before culling and sorting in shadow passes.
+            // Keep walking children, and keep receiver-only objects in VSM passes.
+            const cullCheck = 'if ( this.isCulled( object, camera ) === false ) {'
+            if (source.split(cullCheck).length !== 3) {
+              throw new Error('Three.js WebGPU shadow culling patch no longer matches the drawing pipeline')
+            }
+            const shadowCullCheck =
+              'if ( ( ! clippingContext.shadowPass || object.castShadow === true || ' +
+              '( object.receiveShadow && renderer.shadowMap.type === VSMShadowMap ) ) && ' +
+              'this.isCulled( object, camera ) === false ) {'
+            const specularContributions = [
+              'builder.context.radiance.addAssign( radiance );',
+              'clearcoatRadiance.addAssign( isolateClearcoatRadiance );',
+            ]
+            for (const contribution of specularContributions) {
+              if (source.split(contribution).length !== 2) {
+                throw new Error('Three.js WebGPU HDR specular patch no longer matches EnvironmentNode')
+              }
+            }
+            const contents = source
+              .replace(guard, 'image === null || image === undefined')
+              .replaceAll(cullCheck, shadowCullCheck)
+              .replace(specularContributions[0], `if ( ! builder.renderer.disableEnvironmentSpecular ) ${specularContributions[0]}`)
+              .replace(specularContributions[1], `if ( ! builder.renderer.disableEnvironmentSpecular ) ${specularContributions[1]}`)
+            return { contents, loader: 'js' }
           })
         },
       },
