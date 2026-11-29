@@ -16,6 +16,8 @@ export function createPreviewWorld(primary, destinationURL) {
   world.prefs.shadows = 'none'
   world.graphics = new EventEmitter()
   world.graphics.renderer = primary.graphics.renderer
+  world.graphics.isWebGPU = primary.graphics.isWebGPU
+  world.graphics.createWebGPUUberMaterial = primary.graphics.createWebGPUUberMaterial
   world.graphics.maxAnisotropy = primary.graphics.maxAnisotropy
   world.graphics.worldToScreenFactor = primary.graphics.worldToScreenFactor
   world.graphics.portals = new Set()

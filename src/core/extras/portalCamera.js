@@ -59,6 +59,7 @@ export function updatePortalCamera(view, source, destination, eye) {
   camera.near = eye.near
   camera.far = eye.far
   camera.layers.mask = eye.layers.mask
+  camera.coordinateSystem = eye.coordinateSystem
   camera.projectionMatrix.copy(eye.projectionMatrix)
 
   // Project the source aperture into the original eye's screen coordinates.
@@ -77,10 +78,11 @@ export function updatePortalCamera(view, source, destination, eye) {
   // Unproject the far corner for either perspective or orthographic projection.
   camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
   q.set(Math.sign(clip.x), Math.sign(clip.y), 1, 1).applyMatrix4(camera.projectionMatrixInverse)
-  clip.multiplyScalar(2 / clip.dot(q))
-  p[2] = clip.x - p[3]
-  p[6] = clip.y - p[7]
-  p[10] = clip.z - p[11]
-  p[14] = clip.w - p[15]
+  const webGPU = eye.coordinateSystem === THREE.WebGPUCoordinateSystem
+  clip.multiplyScalar((webGPU ? 1 : 2) / clip.dot(q))
+  p[2] = clip.x - (webGPU ? 0 : p[3])
+  p[6] = clip.y - (webGPU ? 0 : p[7])
+  p[10] = clip.z - (webGPU ? 0 : p[11])
+  p[14] = clip.w - (webGPU ? 0 : p[15])
   camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
 }

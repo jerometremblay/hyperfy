@@ -185,3 +185,26 @@ test('moving endpoints, removed players, avatar swaps and remote links release s
   assert.equal(player.portalTraversal, null)
   copies.destroy()
 })
+
+test('WebGPU splits avatars with clipping groups and restores the original scene and materials', async () => {
+  const { ClippingGroup } = await import('three/webgpu')
+  const { mesh, copies, player, avatarScene, scene, world } = fixture()
+  world.graphics.isWebGPU = true
+  world.graphics.ClippingGroup = ClippingGroup
+  const original = mesh.material
+  copies.update()
+  const copy = copies.copies.get(player)
+  assert.equal(avatarScene.parent, copy.sourceGroup)
+  assert.equal(copy.sourceGroup.parent, scene)
+  assert.equal(copy.sourceGroup.clippingPlanes[0], copy.sourcePlane)
+  assert.equal(copy.exitGroup.clippingPlanes[0], copy.exitPlane)
+  assert.equal(copy.meshes[0].replica.parent, copy.exitGroup)
+  assert.equal(mesh.material, original)
+  assert.equal(copy.meshes[0].replica.material, original)
+  player.base.position.y = 0
+  copies.update()
+  assert.equal(avatarScene.parent, scene)
+  assert.equal(copy.sourceGroup.parent, null)
+  assert.equal(copy.exitGroup.parent, null)
+  assert.equal(mesh.material, original)
+})

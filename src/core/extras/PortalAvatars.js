@@ -36,7 +36,7 @@ export class PortalAvatars {
           (portal.doubleside || getPortalPlane(portal).distanceToPoint(player.base.position) >= 0) &&
           overlapsPortal(portal, player.base.position, player.avatar.getHeight() || 1.6, player.capsuleRadius || 0.3)
       )
-      if (!pair) continue
+      if (!pair || (this.world.graphics.isWebGPU && !scene.parent)) continue
       const [source, destination] = pair
       const distance = getPortalPlane(source).distanceToPoint(player.base.position)
       const side = distance >= 0 ? 1 : -1
@@ -48,6 +48,18 @@ export class PortalAvatars {
       }
       if (!copy) {
         copy = { sourceScene: scene, meshes: [], sourcePlane: new THREE.Plane(), exitPlane: new THREE.Plane() }
+        const ClippingGroup = this.world.graphics.ClippingGroup
+        if (ClippingGroup) {
+          copy.sourceGroup = new ClippingGroup()
+          copy.exitGroup = new ClippingGroup()
+          copy.sourceGroup.clippingPlanes = [copy.sourcePlane]
+          copy.exitGroup.clippingPlanes = [copy.exitPlane]
+          copy.sourceGroup.clipShadows = copy.exitGroup.clipShadows = true
+          copy.sourceParent = scene.parent
+          copy.sourceParent.add(copy.sourceGroup)
+          copy.sourceGroup.add(scene)
+          this.world.stage.scene.add(copy.exitGroup)
+        }
         scene.traverse(mesh => {
           if (!mesh.isMesh) return
           const replica = mesh.clone(false)
@@ -66,13 +78,13 @@ export class PortalAvatars {
             }
             return Array.isArray(original) ? original.map(clone) : clone(original)
           }
-          const local = cloneMaterial(copy.sourcePlane)
+          const local = ClippingGroup ? original : cloneMaterial(copy.sourcePlane)
           mesh.material = local
-          replica.material = cloneMaterial(copy.exitPlane)
+          replica.material = ClippingGroup ? original : cloneMaterial(copy.exitPlane)
           // Detached VRM skeletons already contain the current pose in avatar
           // space. Share them, morph weights and geometry with the original draw.
           replica.morphTargetInfluences = mesh.morphTargetInfluences
-          this.world.stage.scene.add(replica)
+          ;(copy.exitGroup || this.world.stage.scene).add(replica)
           copy.meshes.push({ mesh, replica, original, local })
         })
         this.copies.set(player, copy)
@@ -132,7 +144,14 @@ export class PortalAvatars {
     for (const { mesh, replica, original, local } of copy.meshes) {
       if (mesh.material === local) mesh.material = original
       replica.removeFromParent()
-      for (const material of [local, replica.material].flat()) material.dispose()
+      if (!copy.sourceGroup) for (const material of [local, replica.material].flat()) material.dispose()
+    }
+    if (copy.sourceGroup) {
+      if (copy.sourceScene.parent === copy.sourceGroup && copy.sourceGroup.parent) {
+        copy.sourceGroup.parent.add(copy.sourceScene)
+      }
+      copy.sourceGroup.removeFromParent()
+      copy.exitGroup.removeFromParent()
     }
     this.copies.delete(player)
   }

@@ -131,6 +131,8 @@ The scene uses the destination's synchronized world clock, location, daylight cy
 time offset and transitions. Sky apps provide its HDR, fog and fixed sunlight settings.
 App lights also render. Remote shadows, remote voice/audio, CSS WebViews and nested
 portal previews are omitted. These omissions do not affect ordinary destination travel.
+The experimental WebGPU renderer also supports portal previews and arrival captures;
+XR and Gaussian splats remain unavailable on that renderer.
 
 ## Vanilla worlds and Hyperfy v1
 
@@ -214,6 +216,7 @@ Build the engine, then run:
 node scripts/test-remote-portals.mjs
 node scripts/check-remote-portal-protocol.mjs
 node scripts/test-remote-portal-rendering.mjs
+node scripts/test-webgpu-portal-rendering.mjs
 ```
 
 The first command creates disposable world databases and assets in the system temporary
@@ -221,4 +224,6 @@ directory and starts instances on ports 3334 and 3335. Existing world data is un
 The second checks live avatar movement across the region boundary and rejects mutations.
 The third serves a real-WebGL stereo fixture on port 3336, connected to the destination,
 checking separate eye targets, parallax, renderer-state restoration and replica disposal.
+The fourth serves a WebGPU fixture on port 3337, checking projective sampling,
+clipping, status, split avatars and arrival capture in a WebGPU-capable browser.
 Open the printed URLs to inspect the views. Stop the runners to stop their test servers.

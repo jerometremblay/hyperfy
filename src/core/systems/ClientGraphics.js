@@ -30,6 +30,8 @@ import { CameraOcclusion } from '../extras/CameraOcclusion'
 
 const v1 = new THREE.Vector3()
 const portalInverse = new THREE.Matrix4()
+const portalFrustum = new THREE.Frustum()
+const portalProjection = new THREE.Matrix4()
 const snapAxis = new THREE.Vector3()
 
 let renderer
@@ -85,7 +87,8 @@ export class ClientGraphics extends System {
     if (url.searchParams.get('renderer') === 'webgpu') {
       let candidate
       try {
-        const { WebGPURenderer, MeshStandardNodeMaterial, CubeRenderTarget } = await import('three/webgpu')
+        const { WebGPURenderer, MeshStandardNodeMaterial, CubeRenderTarget, ClippingGroup } =
+          await import('three/webgpu')
         const { attribute } = await import('three/tsl')
         this.createWebGPUUberMaterial = source => {
           const material = new MeshStandardNodeMaterial()
@@ -101,6 +104,11 @@ export class ClientGraphics extends System {
         candidate._getFallback = null
         await candidate.init()
         if (!candidate.backend.isWebGPUBackend) throw new Error('WebGPU backend unavailable')
+        const { installWebGPUShadowUpdates } = await import('../extras/WebGPUShadowUpdates')
+        installWebGPUShadowUpdates()
+        const { createWebGPUPortalMaterial } = await import('../extras/WebGPUPortalMaterial')
+        this.createWebGPUPortalMaterial = createWebGPUPortalMaterial
+        this.ClippingGroup = ClippingGroup
         const { WebGPUPostProcessing } = await import('../extras/WebGPUPostProcessing')
         this.webGPUPostProcessing = new WebGPUPostProcessing(candidate, this.world.stage.scene, this.world.camera)
         this.webGPUDirect = url.searchParams.get('webgpuDirect') === '1'
@@ -303,14 +311,26 @@ export class ClientGraphics extends System {
       const now = performance.now()
       if (now < this.nextWebGPUFrame) return
       this.nextWebGPUFrame = now + 1000 / 30
-      if (this.lightConeApps?.size || this.lightConeHelpers?.size) this.updateLightCones()
-      this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-      this.renderer.toneMappingExposure = this.world.environment?.renderExposure ?? 1
-      this.world.camera.updateWorldMatrix(true, false)
-      const { postprocessing, bloom, ao } = this.world.prefs
-      const useEffects = postprocessing && !this.webGPUDirect && this.renderStyle === 'standard'
+      this.portalAvatars.update()
+      const restoreCamera = this.portalAvatars.mapCamera()
       try {
+        if (this.lightConeApps?.size || this.lightConeHelpers?.size) this.updateLightCones()
+        this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+        this.renderer.toneMappingExposure = this.world.environment?.renderExposure ?? 1
+        const camera = this.world.camera
+        if (camera.coordinateSystem !== this.renderer.coordinateSystem) {
+          camera.coordinateSystem = this.renderer.coordinateSystem
+          camera.updateProjectionMatrix()
+        }
+        camera.updateWorldMatrix(true, false)
+        const { postprocessing, bloom, ao } = this.world.prefs
+        const useEffects = postprocessing && !this.webGPUDirect && this.renderStyle === 'standard'
         this.indoorEnvironment?.capture(this.renderer)
+        portalProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+        portalFrustum.setFromProjectionMatrix(portalProjection, camera.coordinateSystem)
+        for (const portal of this.portals) {
+          if (portal.mesh?.visible && portalFrustum.intersectsObject(portal.mesh)) this.renderPortal(portal, camera)
+        }
         if (useEffects) {
           this.webGPUPostProcessing.render(Boolean(bloom), Boolean(ao && this.world.settings.ao))
         } else {
@@ -319,6 +339,8 @@ export class ClientGraphics extends System {
       } catch (error) {
         this.reportWebGPUFailure('render failed', error)
         return
+      } finally {
+        restoreCamera?.()
       }
       this.emit('render')
       return
@@ -729,7 +751,7 @@ export class ClientGraphics extends System {
   // Like Three's Reflector, render just before drawing the aperture. Three calls
   // this with each XR eye, so each eye gets its own perspective and depth cues.
   renderPortal(portal, eye) {
-    if (this.isWebGPU || this.renderingPortal || this.world.stage.scene.overrideMaterial) return
+    if (this.renderingPortal || this.world.stage.scene.overrideMaterial) return
     portalInverse.copy(portal.matrixWorld).invert()
     const side = v1.setFromMatrixPosition(eye.matrixWorld).applyMatrix4(portalInverse).z >= 0 ? 1 : -1
     if (!portal.doubleside && side < 0) return
@@ -774,7 +796,9 @@ export class ClientGraphics extends System {
     const target = renderer.getRenderTarget()
     const cubeFace = renderer.getActiveCubeFace()
     const mipLevel = renderer.getActiveMipmapLevel()
-    const viewport = renderer.getCurrentViewport(new THREE.Vector4())
+    const viewport = this.isWebGPU ? null : renderer.getCurrentViewport(new THREE.Vector4())
+    const mrt = this.isWebGPU ? renderer.getMRT() : null
+    const autoClear = renderer.autoClear
     const xrEnabled = renderer.xr.enabled
     const shadows = renderer.shadowMap.autoUpdate
     const toneMapping = renderer.toneMapping
@@ -824,8 +848,10 @@ export class ClientGraphics extends System {
       renderer.xr.enabled = false
       renderer.shadowMap.autoUpdate = false
       renderer.toneMapping = THREE.NoToneMapping
+      if (this.isWebGPU) renderer.setMRT(null)
       renderer.setRenderTarget(view.target)
-      renderer.state.buffers.depth.setMask(true)
+      if (!this.isWebGPU) renderer.state.buffers.depth.setMask(true)
+      renderer.autoClear = true
       renderer.clear()
       if (SparkRenderer) SparkRenderer.sparkOverride = view.spark
       if (destinationWorld !== this.world) {
@@ -855,7 +881,9 @@ export class ClientGraphics extends System {
       renderer.toneMapping = toneMapping
       renderer.toneMappingExposure = toneMappingExposure
       renderer.setRenderTarget(target, cubeFace, mipLevel)
-      renderer.state.viewport(eye.viewport || viewport)
+      if (this.isWebGPU) renderer.setMRT(mrt)
+      else renderer.state.viewport(eye.viewport || viewport)
+      renderer.autoClear = autoClear
       this.renderingPortal = false
       restoreOcclusion?.()
     }
@@ -866,7 +894,6 @@ export class ClientGraphics extends System {
   }
 
   async capturePortalArrival(portal) {
-    if (this.isWebGPU) throw new Error('Portal capture requires WebGL')
     const width = 1280
     const height = 720
     const arrival = getPortalArrival(portal)
@@ -876,6 +903,7 @@ export class ClientGraphics extends System {
     camera.position.y += 1.2
     camera.rotation.set((-15 * Math.PI) / 180, arrival.rotationY, 0, 'YXZ')
     camera.layers.mask = this.world.camera.layers.mask
+    if (this.isWebGPU) camera.coordinateSystem = this.renderer.coordinateSystem
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
     const renderer = this.renderer
@@ -883,32 +911,44 @@ export class ClientGraphics extends System {
     const previousTarget = renderer.getRenderTarget()
     const cubeFace = renderer.getActiveCubeFace()
     const mipLevel = renderer.getActiveMipmapLevel()
-    const viewport = renderer.getCurrentViewport(new THREE.Vector4())
+    const viewport = this.isWebGPU ? null : renderer.getCurrentViewport(new THREE.Vector4())
+    const mrt = this.isWebGPU ? renderer.getMRT() : null
     const xrEnabled = renderer.xr.enabled
     const toneMapping = renderer.toneMapping
     const toneMappingExposure = renderer.toneMappingExposure
     const autoClear = renderer.autoClear
     const renderingPortal = this.renderingPortal
-    const pixels = new Uint8Array(width * height * 4)
+    let pixels = new Uint8Array(width * height * 4)
+    let readback
     try {
       this.renderingPortal = true
       renderer.xr.enabled = false
       renderer.autoClear = true
       renderer.toneMapping = THREE.ACESFilmicToneMapping
       renderer.toneMappingExposure = this.world.environment?.renderExposure ?? 1
+      if (this.isWebGPU) renderer.setMRT(null)
       renderer.setRenderTarget(target)
       renderer.clear()
       renderer.render(this.world.stage.scene, camera)
-      renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels)
+      if (this.isWebGPU) readback = renderer.readRenderTargetPixelsAsync(target, 0, 0, width, height)
+      else renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels)
     } finally {
       renderer.setRenderTarget(previousTarget, cubeFace, mipLevel)
-      renderer.state.viewport(viewport)
+      if (this.isWebGPU) renderer.setMRT(mrt)
+      else renderer.state.viewport(viewport)
       renderer.xr.enabled = xrEnabled
       renderer.toneMapping = toneMapping
       renderer.toneMappingExposure = toneMappingExposure
       renderer.autoClear = autoClear
       this.renderingPortal = renderingPortal
-      target.dispose()
+      if (!readback) target.dispose()
+    }
+    if (readback) {
+      try {
+        pixels = await readback
+      } finally {
+        target.dispose()
+      }
     }
     const canvas = document.createElement('canvas')
     canvas.width = width
@@ -917,7 +957,8 @@ export class ClientGraphics extends System {
     const image = context.createImageData(width, height)
     const stride = width * 4
     for (let y = 0; y < height; y++) {
-      image.data.set(pixels.subarray((height - y - 1) * stride, (height - y) * stride), y * stride)
+      const row = this.isWebGPU ? y : height - y - 1
+      image.data.set(pixels.subarray(row * stride, (row + 1) * stride), y * stride)
     }
     context.putImageData(image, 0, 0)
     return new Promise((resolve, reject) =>

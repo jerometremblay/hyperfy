@@ -66,21 +66,23 @@ export class Portal extends Node {
     const geometry = new THREE.PlaneGeometry(this.width, this.height)
     this.view = createView()
     this.views = new Map()
-    const material = new THREE.ShaderMaterial({
-      side: THREE.DoubleSide,
-      uniforms: {
-        preview: { value: this.view.target.texture },
-        textureMatrix: { value: this.view.textureMatrix },
-        linked: { value: false },
-        fallback: { value: new THREE.Color('#000000') },
-        doubleside: { value: this.doubleside },
-        previewFront: { value: this.previewFront },
-        previewBack: { value: this.previewBack },
-        status: { value: null },
-        showStatus: { value: false },
-        inactive: { value: new THREE.Color('#d3d3d3') },
-      },
-      vertexShader: `
+    const material = world.graphics.isWebGPU
+      ? world.graphics.createWebGPUPortalMaterial(this)
+      : new THREE.ShaderMaterial({
+          side: THREE.DoubleSide,
+          uniforms: {
+            preview: { value: this.view.target.texture },
+            textureMatrix: { value: this.view.textureMatrix },
+            linked: { value: false },
+            fallback: { value: new THREE.Color('#000000') },
+            doubleside: { value: this.doubleside },
+            previewFront: { value: this.previewFront },
+            previewBack: { value: this.previewBack },
+            status: { value: null },
+            showStatus: { value: false },
+            inactive: { value: new THREE.Color('#d3d3d3') },
+          },
+          vertexShader: `
         uniform mat4 textureMatrix;
         varying vec4 portalUV;
         varying vec2 surfaceUV;
@@ -93,7 +95,7 @@ export class Portal extends Node {
           #include <clipping_planes_vertex>
         }
       `,
-      fragmentShader: `
+          fragmentShader: `
         uniform sampler2D preview;
         uniform bool linked;
         uniform vec3 fallback;
@@ -123,12 +125,14 @@ export class Portal extends Node {
           #include <colorspace_fragment>
         }
       `,
-    })
+        })
     this.mesh = new THREE.Mesh(geometry, material)
     this.mesh.matrixAutoUpdate = false
     this.mesh.matrixWorldAutoUpdate = false
     this.mesh.matrixWorld.copy(this.matrixWorld)
-    this.mesh.onBeforeRender = (_renderer, _scene, camera) => world.graphics.renderPortal(this, camera)
+    if (!world.graphics.isWebGPU) {
+      this.mesh.onBeforeRender = (_renderer, _scene, camera) => world.graphics.renderPortal(this, camera)
+    }
     world.stage.scene.add(this.mesh)
     world.graphics.portals.add(this)
     this.sItem = {
