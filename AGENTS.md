@@ -1,5 +1,9 @@
 # Hyperfy agent instructions
 
+## App properties
+
+- Use live app properties (`live: true` and the `props` event) wherever changes can be applied safely to a running app. Reserve rebuilds for settings that actually require them.
+
 ## 3333 test world
 
 - The test world is `https://monstre.duckdns.org:3333`, configured as profile `online-world` and scene `local-world` in `../hyperfy-world-jerome`.

@@ -1790,8 +1790,8 @@ function AppFields({ world, app, blueprint }) {
     }
   }, [])
   const modify = (key, value) => {
-    if (props[key] === value) return
     const bp = world.blueprints.get(blueprint.id)
+    if (bp.props[key] === value) return
     const newProps = { ...bp.props, [key]: value }
     // update blueprint locally (also rebuilds apps)
     const id = bp.id
@@ -1916,6 +1916,7 @@ function AppField({ world, props, field, value, modify }) {
         min={field.min}
         max={field.max}
         step={field.step}
+        instant={field.live === true && field.instant === true}
         value={value}
         onChange={value => modify(field.key, value)}
       />

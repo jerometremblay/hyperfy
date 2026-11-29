@@ -93,7 +93,8 @@
     "suncalc": "^2.1.1",
     "three": "^0.187.0",
     "three-mesh-bvh": "^0.9.16",
-    "yoga-layout": "^3.2.1"
+    "yoga-layout": "^3.2.1",
+    "threejs-fire-pro": "0.1.0"
   },
   "devDependencies": {
     "@babel/core": "^8.0.7",
@@ -115,6 +116,9 @@
     "fast-xml-parser": "^5.11.2",
     "esbuild-plugin-polyfill-node": {
       "import-meta-resolve": "4.2.0"
+    },
+    "threejs-fire-pro": {
+      "three": "$three"
     }
   },
   "license": "GPL-3.0-only"

@@ -356,19 +356,26 @@ export function FieldRange({ label, hint, min = 0, max = 1, step = 0.05, instant
       return Math.max(min, Math.min(max, steppedValue))
     }
     let sliding
+    let lastChange = 0
     function onPointerDown(e) {
       sliding = true
       setSliding(true)
       const newValue = calculateValueFromPointer(e, e.currentTarget)
       setLocal(newValue)
-      if (instant) onChange(newValue)
+      if (instant) {
+        lastChange = Date.now()
+        onChange(newValue)
+      }
       if (!e.isXRUI) e.currentTarget.setPointerCapture(e.pointerId)
     }
     function onPointerMove(e) {
       if (!sliding) return
       const newValue = calculateValueFromPointer(e, e.currentTarget)
       setLocal(newValue)
-      if (instant) onChange(newValue)
+      if (instant && Date.now() - lastChange >= 75) {
+        lastChange = Date.now()
+        onChange(newValue)
+      }
     }
     function onPointerUp(e) {
       if (!sliding) return
