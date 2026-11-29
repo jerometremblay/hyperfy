@@ -84,7 +84,8 @@ export class ClientGraphics extends System {
     const url = new URL(window.location.href)
     this.lightConeApps = new Set()
     this.lightConeHelpers = new Map()
-    if (url.searchParams.get('renderer') === 'webgpu') {
+    const requestedRenderer = url.searchParams.get('renderer')
+    if (requestedRenderer === null || requestedRenderer === 'webgpu') {
       let candidate
       try {
         const { WebGPURenderer, MeshStandardNodeMaterial, CubeRenderTarget, ClippingGroup } =
@@ -120,7 +121,16 @@ export class ClientGraphics extends System {
         candidate.onDeviceLost = info => this.reportWebGPUFailure('device lost', new Error(info.message), info)
       } catch (error) {
         candidate?.dispose().catch(disposeError => console.warn('WebGPU disposal failed', disposeError))
-        throw error
+        if (requestedRenderer === 'webgpu') throw error
+        this.webGPUPostProcessing?.dispose()
+        this.indoorEnvironment?.dispose()
+        this.webGPUPostProcessing = null
+        this.indoorEnvironment = null
+        this.createWebGPUUberMaterial = null
+        this.createWebGPUPortalMaterial = null
+        this.ClippingGroup = null
+        console.warn('WebGPU initialization failed; falling back to WebGL', error)
+        this.renderer = getRenderer()
       }
     } else {
       this.renderer = getRenderer()

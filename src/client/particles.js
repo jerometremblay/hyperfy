@@ -2,7 +2,7 @@ const emitters = {}
 const MAX_DISTANCE_EMITS_PER_UPDATE = 1000
 
 import { DEG2RAD } from '../core/extras/general'
-import { Vector3, Quaternion, Matrix4, Color } from '../core/extras/three'
+import { Vector3, Quaternion, Matrix4, Color } from 'three'
 
 const v1 = new Vector3()
 const v2 = new Vector3()

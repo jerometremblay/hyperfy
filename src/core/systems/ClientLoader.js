@@ -43,6 +43,8 @@ export class ClientLoader extends System {
     this.loading = { pending: 0, completed: 0, failed: 0 }
     this.preloadItems = []
     this.polyspoonRecipes = new Map()
+    this.nativePolyforkRecipes = new Map()
+    this.polyspoonBuilds = new Map()
   }
 
   async loadPolyspoonRecipe(model) {
@@ -65,16 +67,46 @@ export class ClientLoader extends System {
   async loadNativePolyfork(model) {
     const hash = runtimePolyforkHash(model)
     if (!hash) throw new Error('Invalid Polyfork model')
-    const response = await fetch(`${this.world.network.apiUrl}/polyspoon/native-recipes/${hash}`)
-    if (!response.ok) throw new Error(`Polyfork model request failed (${response.status})`)
-    return response.text()
+    if (!this.nativePolyforkRecipes.has(hash)) {
+      const promise = (async () => {
+        const response = await fetch(`${this.world.network.apiUrl}/polyspoon/native-recipes/${hash}`)
+        if (!response.ok) throw new Error(`Polyfork model request failed (${response.status})`)
+        return response.text()
+      })()
+      this.nativePolyforkRecipes.set(hash, promise)
+      promise.catch(() => {
+        if (this.nativePolyforkRecipes.get(hash) === promise) this.nativePolyforkRecipes.delete(hash)
+      })
+    }
+    return this.nativePolyforkRecipes.get(hash)
   }
 
   async buildPolyspoonRecipe(source, props) {
     const parameters = JSON.stringify(props || {})
+    let builds = this.polyspoonBuilds.get(source)
+    if (!builds) {
+      builds = new Map()
+      this.polyspoonBuilds.set(source, builds)
+    }
+    let promise = builds.get(parameters)
+    if (!promise) {
+      promise = this.runPolyspoonRecipe(source, parameters)
+      builds.set(parameters, promise)
+      const cleanup = () => {
+        if (builds.get(parameters) === promise) builds.delete(parameters)
+        if (!builds.size && this.polyspoonBuilds.get(source) === builds) this.polyspoonBuilds.delete(source)
+      }
+      promise.then(cleanup, cleanup)
+    }
+    // Each app receives its own geometry and textures, even when the worker
+    // output was shared with another concurrent build.
+    return recipeFromSandbox(await promise)
+  }
+
+  async runPolyspoonRecipe(source, parameters) {
     const worker = new Worker('/polyspoon-worker.js', { type: 'module' })
     try {
-      const output = await new Promise((resolve, reject) => {
+      return await new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error('Recipe sandbox timed out')), 10000)
         worker.onmessage = event => {
           clearTimeout(timer)
@@ -87,7 +119,6 @@ export class ClientLoader extends System {
         }
         worker.postMessage({ source, parameters })
       })
-      return recipeFromSandbox(output)
     } finally {
       worker.terminate()
     }
@@ -532,6 +563,9 @@ export class ClientLoader extends System {
     this.files.clear()
     this.promises.clear()
     this.results.clear()
+    this.polyspoonRecipes.clear()
+    this.nativePolyforkRecipes.clear()
+    this.polyspoonBuilds.clear()
     this.preloadItems = []
   }
 }

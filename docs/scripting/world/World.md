@@ -14,6 +14,10 @@ Whether the script is currently executing on the server.
 
 Whether the script is currently executing on the client.
 
+### `.isWebGPU`: Boolean
+
+Whether the client is using the WebGPU renderer. False on the server.
+
 ### `.time`: Number
 
 Read-only shared world timestamp in Unix milliseconds. It follows the server clock,

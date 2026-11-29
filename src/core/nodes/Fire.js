@@ -63,7 +63,7 @@ export class Fire extends Node {
     this.onUpdate = delta => {
       if (!this.simulation) return
       this.simulation.update(delta)
-      // Leave the fallback visible while the simulation fills its first voxels.
+      // Notify once the simulation has filled its first voxels.
       if (!this.readyNotified && this.simulation.stats.simulationTime >= 0.25) {
         this.readyNotified = true
         if (this._onReady) Reflect.apply(this._onReady, undefined, [])

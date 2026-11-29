@@ -36,6 +36,15 @@ try {
 const { Apps, Entities, Blueprints, Scripts, ServerNetwork, Vector3, Quaternion, fruitStallFixture } = runtime
 const stripScript = 'asset://strip.js'
 
+test('scripts can detect the active WebGPU renderer', t => {
+  const { world, proxy } = fixture(t, { client: true })
+  assert.equal(proxy.isWebGPU, false)
+  world.graphics = { isWebGPU: true }
+  assert.equal(proxy.isWebGPU, true)
+  world.network.isClient = false
+  assert.equal(proxy.isWebGPU, false)
+})
+
 test('native geometry handle attaches and rejects use after the model is replaced', t => {
   const { world, parent } = fixture(t)
   let attached = 0

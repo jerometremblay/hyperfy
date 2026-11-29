@@ -89,3 +89,63 @@ test('image decode failures do not leave a pending load', async t => {
   assert.equal(loader.loading.failed, 1)
   loader.destroy()
 })
+
+test('native recipe requests share successful fetches and retry failures', async t => {
+  const loader = new ClientLoader({ network: { apiUrl: 'https://example.test' } })
+  let requests = 0
+  let fail = true
+  t.mock.method(globalThis, 'fetch', async () => {
+    requests++
+    return fail ? { ok: false, status: 503 } : { ok: true, text: async () => 'recipe source' }
+  })
+  const model = `polyfork://${'a'.repeat(64)}`
+  await assert.rejects(loader.loadNativePolyfork(model), /503/)
+  fail = false
+  const [first, second] = await Promise.all([loader.loadNativePolyfork(model), loader.loadNativePolyfork(model)])
+  assert.equal(first, 'recipe source')
+  assert.equal(second, first)
+  assert.equal(await loader.loadNativePolyfork(model), first)
+  assert.equal(requests, 2)
+  loader.destroy()
+})
+
+test('concurrent identical recipes share worker output but own their geometry', async t => {
+  const loader = new ClientLoader({})
+  const workers = []
+  const originalWorker = globalThis.Worker
+  t.after(() => {
+    if (originalWorker === undefined) delete globalThis.Worker
+    else globalThis.Worker = originalWorker
+  })
+  globalThis.Worker = class {
+    constructor() { workers.push(this) }
+    postMessage(message) { this.message = message }
+    terminate() { this.terminated = true }
+  }
+  const output = JSON.stringify({
+    controls: [], applied: {}, meshes: [{
+      matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+      positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: null, normals: null, uvs: null, colors: null,
+      material: { type: 'MeshBasicMaterial', color: 0xffffff, opacity: 1, side: 0 },
+    }],
+  })
+  const first = loader.buildPolyspoonRecipe('recipe', { size: 1 })
+  const second = loader.buildPolyspoonRecipe('recipe', { size: 1 })
+  const different = loader.buildPolyspoonRecipe('recipe', { size: 2 })
+  assert.equal(workers.length, 2)
+  for (const worker of workers) worker.onmessage({ data: { result: output } })
+  const [a, b] = await Promise.all([first, second, different])
+  const firstObject = a.createAsset()
+  const secondObject = b.createAsset()
+  assert.notEqual(firstObject.children[0].geometry, secondObject.children[0].geometry)
+  assert.ok(workers.every(worker => worker.terminated))
+  a.disposeAsset(firstObject)
+  b.disposeAsset(secondObject)
+  assert.equal(loader.polyspoonBuilds.size, 0)
+  const again = loader.buildPolyspoonRecipe('recipe', { size: 1 })
+  assert.equal(workers.length, 3)
+  workers[2].onmessage({ data: { error: 'invalid recipe' } })
+  await assert.rejects(again, /invalid recipe/)
+  assert.equal(loader.polyspoonBuilds.size, 0)
+  loader.destroy()
+})

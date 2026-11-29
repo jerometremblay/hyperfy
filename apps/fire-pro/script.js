@@ -130,7 +130,7 @@ if (world.isClient) {
   app.add(light)
 
   const fallback = []
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; !world.isWebGPU && i < 9; i++) {
     const flame = app.create('prim', {
       type: 'sphere', size: [props.radius * 0.3],
       position: [props.sourceX - props.radius * 1.2 + i * props.radius * 0.3, props.height + 0.11, props.sourceZ + (i % 2) * 0.08],

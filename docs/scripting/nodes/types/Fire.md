@@ -1,6 +1,6 @@
 # Fire
 
-A client-side volumetric fireplace fire powered by [Fire Pro](https://github.com/dgreenheck/threejs-fire-pro). It requires the experimental WebGPU renderer (`?renderer=webgpu`); on WebGL it does not render. Keep a fallback visible until `onReady` is called.
+A client-side volumetric fireplace fire powered by [Fire Pro](https://github.com/dgreenheck/threejs-fire-pro). It requires WebGPU, which is selected by default when available; on WebGL it does not render. Keep a fallback visible until `onReady` is called.
 
 ```javascript
 if (world.isClient) {

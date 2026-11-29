@@ -131,8 +131,10 @@ The scene uses the destination's synchronized world clock, location, daylight cy
 time offset and transitions. Sky apps provide its HDR, fog and fixed sunlight settings.
 App lights also render. Remote shadows, remote voice/audio, CSS WebViews and nested
 portal previews are omitted. These omissions do not affect ordinary destination travel.
-The experimental WebGPU renderer also supports portal previews and arrival captures;
-XR and Gaussian splats remain unavailable on that renderer.
+WebGPU is the default renderer and supports portal previews and arrival captures.
+If WebGPU cannot initialize, the client falls back to WebGL. Use `?renderer=webgl`
+to select WebGL explicitly for XR, Gaussian splats or photo capture, which are not
+available with WebGPU.
 
 ## Vanilla worlds and Hyperfy v1
 

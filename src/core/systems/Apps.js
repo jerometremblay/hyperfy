@@ -72,6 +72,9 @@ export class Apps extends System {
       isClient(entity) {
         return world.network.isClient
       },
+      isWebGPU() {
+        return !!world.network.isClient && !!world.graphics?.isWebGPU
+      },
       isBuilding() {
         return !!world.builder?.enabled
       },

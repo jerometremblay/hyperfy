@@ -5,7 +5,7 @@ import vm from 'node:vm'
 import { FireSimulation } from 'threejs-fire-pro'
 
 const script = await readFile(new URL('./script.js', import.meta.url), 'utf8')
-function run(values = {}, isClient = true) {
+function run(values = {}, isClient = true, isWebGPU = false) {
   const props = { ...values }
   const created = []
   const added = new Set()
@@ -24,7 +24,7 @@ function run(values = {}, isClient = true) {
     on(name, callback) { appListeners[name] = callback },
     off(name) { delete appListeners[name] },
   }
-  const world = { isClient, isBuilding: false, on(name, callback) { listeners[name] = callback } }
+  const world = { isClient, isWebGPU, isBuilding: false, on(name, callback) { listeners[name] = callback } }
   vm.runInNewContext(script, { app, props, world, console })
   return { props, fields, created, added, listeners, appListeners }
 }
@@ -40,6 +40,16 @@ test('the standalone app exposes valid Fire Pro defaults', () => {
   assert.equal(simulation.getOptions().voxelSize, 0.06)
   assert.equal(emitter.getOptions().shape.radius, 0.4)
   simulation.dispose()
+})
+
+test('WebGPU skips the old flame placeholder while WebGL keeps its fallback', () => {
+  const gpu = run({}, true, true)
+  const gl = run()
+  const flames = result => result.created.filter(node => node.nodeType === 'prim' && node.type === 'sphere')
+  assert.equal(flames(gpu).length, 0)
+  assert.equal(gpu.appListeners.update, undefined)
+  assert.equal(flames(gl).length, 9)
+  assert.equal(typeof gl.appListeners.update, 'function')
 })
 
 test('edited controls reach the simulation and fallback settings', () => {
