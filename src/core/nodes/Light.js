@@ -28,6 +28,7 @@ export class Light extends Node {
     this.angle = data.angle
     this.penumbra = data.penumbra
     this.castShadow = data.castShadow
+    this.shadowNormalBias = Number.isFinite(data.shadowNormalBias) ? data.shadowNormalBias : 0
   }
 
   mount() {
@@ -60,6 +61,7 @@ export class Light extends Node {
         this.light = new THREE.PointLight(color, this._intensity, this._distance, this._decay)
     }
 
+    this.light.shadow.normalBias = this.shadowNormalBias
     this.light.visible = this._intensity !== 0
     this.light.castShadow = !this.ctx.world.isPreview && this._castShadow
     if (this._type === 'point' && this._castShadow) {
@@ -75,9 +77,9 @@ export class Light extends Node {
       this.ctx.world.stage.scene.add(this.light.target)
     }
 
+    this.light.userData.appId = this.ctx.entity?.data.id
     this.ctx.world.stage.scene.add(this.light)
 
-    this.light.userData.appId = this.ctx.entity?.data.id
     this.updateLightPosition()
   }
 
@@ -129,6 +131,7 @@ export class Light extends Node {
     this._angle = source._angle
     this._penumbra = source._penumbra
     this._castShadow = source._castShadow
+    this.shadowNormalBias = source.shadowNormalBias
     return this
   }
 

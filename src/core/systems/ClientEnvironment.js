@@ -128,6 +128,7 @@ export class ClientEnvironment extends System {
     if (this.world.graphics?.isWebGPU) {
       const { WebGPUSun } = await import('../extras/WebGPUSun')
       this.WebGPUSun = WebGPUSun
+      this.webGPUCelestial = await import('../extras/WebGPUCelestial')
     }
   }
 
@@ -244,6 +245,13 @@ export class ClientEnvironment extends System {
 
           #include <tonemapping_fragment>`
       )
+      if (this.webGPUCelestial) {
+        const source = this.solarSky
+        this.solarSky = this.webGPUCelestial.createWebGPUSky(source.material.uniforms)
+        this.solarSky.scale.copy(source.scale)
+        source.geometry.dispose()
+        source.material.dispose()
+      }
       this.solarSky.visible = false
       this.solarSky.frustumCulled = false
       this.world.stage.scene.add(this.solarSky)
@@ -274,6 +282,9 @@ export class ClientEnvironment extends System {
       this.moonLight = new THREE.DirectionalLight('#b9caff', 0)
       this.world.stage.scene.add(this.moonLight, this.moonLight.target)
       this.planets = createPlanets(this.celestialVisibility)
+      this.webGPUCelestial?.setupWebGPUMoon(this.moon)
+      this.webGPUCelestial?.setupWebGPUCelestialMarker(this.moonMarker)
+      this.webGPUCelestial?.setupWebGPUPlanets(this.planets)
       this.world.stage.scene.add(this.planets)
     }
 
@@ -282,6 +293,7 @@ export class ClientEnvironment extends System {
         .then(catalog => {
           if (this.destroyed) return
           this.stars = createStarField(catalog, this.celestialVisibility)
+          if (this.webGPUCelestial) this.stars = this.webGPUCelestial.createWebGPUStars(this.stars)
           this.constellationLines = this.stars.getObjectByName('constellations')
           this.world.stage.scene.add(this.stars)
           this.updateDayNight()
@@ -437,6 +449,7 @@ export class ClientEnvironment extends System {
       // Individual stars fade according to magnitude; skip the field once its
       // brightest catalog stars are below the solar glare limit.
       this.stars.visible = state.altitude < 1
+      if (this.stars.visible) this.stars.updatePhotometry?.()
       if (this.constellationLines) {
         this.constellationLines.visible =
           this.world.settings.constellationLines && this.stars.material.uniforms.constellationOpacity.value > 0
