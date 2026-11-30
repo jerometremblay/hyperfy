@@ -105,6 +105,8 @@ export class ClientGraphics extends System {
         candidate._getFallback = null
         await candidate.init()
         if (!candidate.backend.isWebGPUBackend) throw new Error('WebGPU backend unavailable')
+        const { IndoorAmbient } = await import('../extras/IndoorAmbient')
+        this.indoorAmbient = new IndoorAmbient(this.world)
         const { installWebGPUShadowUpdates } = await import('../extras/WebGPUShadowUpdates')
         installWebGPUShadowUpdates()
         const { createWebGPUPortalMaterial } = await import('../extras/WebGPUPortalMaterial')
@@ -124,8 +126,10 @@ export class ClientGraphics extends System {
         if (requestedRenderer === 'webgpu') throw error
         this.webGPUPostProcessing?.dispose()
         this.indoorEnvironment?.dispose()
+        this.indoorAmbient?.dispose()
         this.webGPUPostProcessing = null
         this.indoorEnvironment = null
+        this.indoorAmbient = null
         this.createWebGPUUberMaterial = null
         this.createWebGPUPortalMaterial = null
         this.ClippingGroup = null
@@ -335,6 +339,7 @@ export class ClientGraphics extends System {
         camera.updateWorldMatrix(true, false)
         const { postprocessing, bloom, ao } = this.world.prefs
         const useEffects = postprocessing && !this.webGPUDirect && this.renderStyle === 'standard'
+        this.indoorAmbient?.update(now)
         this.indoorEnvironment?.capture(this.renderer)
         portalProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
         portalFrustum.setFromProjectionMatrix(portalProjection, camera.coordinateSystem)
@@ -1092,6 +1097,7 @@ export class ClientGraphics extends System {
 
   destroy() {
     this.indoorEnvironment?.dispose()
+    this.indoorAmbient?.dispose()
     this.cachedLightShadows.dispose()
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.onShadowContextRestored)
     this.lightCompilation?.shadowTarget?.dispose()

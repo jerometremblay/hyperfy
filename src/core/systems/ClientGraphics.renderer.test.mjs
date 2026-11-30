@@ -55,6 +55,7 @@ const bundle = await build({
           export class CachedLightShadows {}
           export class CameraOcclusion {}
           export class IndoorEnvironment { constructor() { if (globalThis.rendererTest.fail === 'environment') throw Error('environment failed') } }
+          export class IndoorAmbient { dispose() {} }
           export class WebGPUPostProcessing {
             constructor() {}
             dispose() { globalThis.rendererTest.postDisposed++ }

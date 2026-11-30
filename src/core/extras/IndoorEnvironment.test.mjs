@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { CubeTexture, Object3D, Vector3, WebGPUCoordinateSystem } from 'three'
+import { CubeTexture, Object3D, Scene, Vector3, WebGPUCoordinateSystem } from 'three'
 import { IndoorEnvironment } from './IndoorEnvironment.js'
 
 class Target {
@@ -26,7 +26,7 @@ function setup() {
     entities: { items, get: id => items.get(id) },
     settings: { dayNightCycle: true },
     environment: { solarDirection: new Vector3(0, 1, 0) },
-    stage: { scene: {}, refreshes: 0, refreshIndoorEnvironments() { this.refreshes++ } },
+    stage: { scene: new Scene(), refreshes: 0, refreshIndoorEnvironments() { this.refreshes++ } },
   }
   const renderer = {
     coordinateSystem: WebGPUCoordinateSystem,
@@ -37,7 +37,9 @@ function setup() {
     getActiveCubeFace() { return this.face },
     getActiveMipmapLevel() { return this.mip },
     setRenderTarget(target, face, mip) { this.target = target; this.face = face; this.mip = mip },
-    render(scene, camera) { this.renders.push({ target: this.target, face: this.face, camera, xr: this.xr.enabled }) },
+    render(scene, camera) {
+      this.renders.push({ target: this.target, face: this.face, camera, xr: this.xr.enabled, boundsVisible: scene.getObjectByName('indoor-environment-bounds')?.visible })
+    },
   }
   return { world, renderer, house, chair, indoor: new IndoorEnvironment(world, Target) }
 }
@@ -58,6 +60,8 @@ test('captures one face per frame and publishes only complete double-buffered ma
   assert.ok(first)
   assert.deepEqual(renderer.renders.map(render => render.face), [0, 1, 2, 3, 4, 5])
   assert.ok(renderer.renders.every(render => render.xr === false))
+  assert.ok(renderer.renders.every(render => render.boundsVisible === false))
+  assert.equal(indoor.boundsHelper.visible, true)
   assert.equal(renderer.target, 'previous')
   assert.equal(renderer.face, 3)
   assert.equal(renderer.mip, 2)
@@ -111,5 +115,51 @@ test('a failed refresh keeps the last complete map and restores renderer state',
   assert.equal(renderer.target, 'previous')
   assert.equal(renderer.xr.enabled, true)
   assert.equal(indoor.failed, true)
+  assert.equal(indoor.boundsHelper.visible, true)
+  indoor.dispose()
+})
+
+test('draws the exact interior bounds in the transformed house and removes them with it', () => {
+  const { indoor, renderer, house, world } = setup()
+  house.root.position.set(10, 2, -4)
+  house.root.rotation.y = 0.7
+  house.root.scale.set(2, 1.5, 0.75)
+  house.root.updateMatrixWorld(true)
+  captureFaces(indoor, renderer, 0)
+  const helper = indoor.boundsHelper
+  const points = helper.geometry.getAttribute('position')
+  const first = new Vector3().fromBufferAttribute(points, 0)
+  assert.deepEqual(first.toArray(), [-9, 0, -7.5])
+  assert.ok(helper.localToWorld(first.clone()).distanceTo(
+    first.clone().applyMatrix4(house.root.matrixWorld)
+  ) < 1e-9)
+  assert.ok(Array.from(points.array).includes(Math.fround(12.35)))
+  house.root.position.x += 5
+  house.root.updateMatrixWorld(true)
+  indoor.capture(renderer, 10)
+  assert.ok(helper.localToWorld(first.clone()).distanceTo(
+    first.clone().applyMatrix4(house.root.matrixWorld)
+  ) < 1e-9)
+  world.entities.items.clear()
+  indoor.capture(renderer, 20)
+  assert.equal(world.stage.scene.getObjectByName('indoor-environment-bounds'), undefined)
+})
+
+test('covers the main roof and rear extension without including the space outside', () => {
+  const { indoor, renderer, chair } = setup()
+  captureFaces(indoor, renderer, 0)
+  const isInside = (x, y, z) => {
+    chair.root.position.set(x, y, z)
+    chair.root.updateMatrixWorld(true)
+    return !!indoor.getMap({ ctx: { entity: chair } })
+  }
+  for (const point of [
+    [8.99, 0.12, 0], [-9, 5.9, -7.5], [0, 9.74, 0],
+    [3, 5.98, 12.35], [-3, 0, 8], [0, 3.3, 10],
+  ]) assert.equal(isInside(...point), true, `inside ${point}`)
+  for (const point of [
+    [9.01, 1, 0], [0, 1, -7.51], [0, 9.76, 0],
+    [8, 7, 0], [3.01, 1, 10], [0, 5.99, 10], [0, 1, 12.36], [0, -0.01, 0],
+  ]) assert.equal(isInside(...point), false, `outside ${point}`)
   indoor.dispose()
 })
