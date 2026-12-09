@@ -7,6 +7,46 @@ import { hyperfySkillPlugin } from './hyperfy-skill-plugin.mjs'
 import { fileURLToPath } from 'url'
 import { polyfillNode } from 'esbuild-plugin-polyfill-node'
 
+function replaceThreeCode(source, original, replacement) {
+  if (source.split(original).length !== 2) {
+    throw new Error(`Three.js spotlight exclusion patch no longer matches: ${original}`)
+  }
+  return source.replace(original, replacement)
+}
+
+function patchWebGLSpotlights(source) {
+  source = replaceThreeCode(source, 'float penumbraCos;', `float penumbraCos;\\n\\t\\tmat4 exclusionA;\\n\\t\\tmat4 exclusionB;`)
+  source = replaceThreeCode(source, 'if ( spotAttenuation > 0.0 ) {', `
+    vec4 surface = vec4( geometryPosition, 1.0 );
+    vec3 boxLimit = vec3( 1.0 );
+    bool excluded = all( lessThanEqual( abs( ( spotLight.exclusionA * surface ).xyz ), boxLimit ) ) ||
+      all( lessThanEqual( abs( ( spotLight.exclusionB * surface ).xyz ), boxLimit ) );
+    if ( spotAttenuation > 0.0 && ! excluded ) {
+  `.trim().replaceAll('\n', '\\n'))
+  source = replaceThreeCode(source, 'penumbraCos: 0,', `penumbraCos: 0,
+    exclusionA: new Matrix4(),
+    exclusionB: new Matrix4(),`)
+  return replaceThreeCode(source, 'const uniforms = state.spot[ spotLength ];', `const uniforms = state.spot[ spotLength ];
+    const boxes = light.exclusionMatrices;
+    if ( boxes?.[ 0 ] ) uniforms.exclusionA.multiplyMatrices( boxes[ 0 ], camera.matrixWorld );
+    else uniforms.exclusionA.makeScale( 0, 0, 0 ).setPosition( 2, 0, 0 );
+    if ( boxes?.[ 1 ] ) uniforms.exclusionB.multiplyMatrices( boxes[ 1 ], camera.matrixWorld );
+    else uniforms.exclusionB.makeScale( 0, 0, 0 ).setPosition( 2, 0, 0 );`)
+}
+
+function patchWebGPUSpotlights(source) {
+  const attenuation = 'let lightColor = colorNode.mul( spotAttenuation ).mul( lightAttenuation );'
+  return replaceThreeCode(source, attenuation, `${attenuation}
+    if ( light.exclusionMatrices ) {
+      const surface = vec4( builder.context.positionWorld ?? positionWorld, 1 );
+      for ( const matrix of light.exclusionMatrices ) {
+        const boxPoint = uniform( matrix ).setGroup( renderGroup ).mul( surface ).xyz;
+        const inside = boxPoint.abs().lessThanEqual( vec3( 1 ) ).all();
+        lightColor = inside.select( vec3( 0 ), lightColor );
+      }
+    }`)
+}
+
 const dev = process.argv.includes('--dev')
 const dirname = path.dirname(fileURLToPath(import.meta.url))
 const rootDir = path.join(dirname, '../')
@@ -77,8 +117,12 @@ const clientHtmlDest = path.join(rootDir, 'build/public/index.html')
     plugins: [
       hyperfySkillPlugin(),
       {
-        name: 'three-webgpu-patches',
+        name: 'three-renderer-patches',
         setup(build) {
+          build.onLoad({ filter: /[\\/]three\.module\.js$/ }, async ({ path: file }) => ({
+            contents: patchWebGLSpotlights(await fs.readFile(file, 'utf-8')),
+            loader: 'js',
+          }))
           build.onLoad({ filter: /[\\/]three\.webgpu\.js$/ }, async ({ path: file }) => {
             const source = await fs.readFile(file, 'utf-8')
             // Preserve Three's fallback texture when an image has no source yet.
@@ -107,7 +151,7 @@ const clientHtmlDest = path.join(rootDir, 'build/public/index.html')
               .replaceAll(cullCheck, shadowCullCheck)
               .replace(specularContributions[0], `if ( ! builder.renderer.disableEnvironmentSpecular ) ${specularContributions[0]}`)
               .replace(specularContributions[1], `if ( ! builder.renderer.disableEnvironmentSpecular ) ${specularContributions[1]}`)
-            return { contents, loader: 'js' }
+            return { contents: patchWebGPUSpotlights(contents), loader: 'js' }
           })
         },
       },
